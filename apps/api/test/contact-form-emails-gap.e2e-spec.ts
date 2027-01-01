@@ -75,7 +75,7 @@ describe('Contact form emails before their migration (e2e)', () => {
       'FormNotificationStatus',
     ])
       await prisma.$executeRawUnsafe(`DROP TYPE "${type}"`);
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     worker = app.get(FormNotificationsService);
 

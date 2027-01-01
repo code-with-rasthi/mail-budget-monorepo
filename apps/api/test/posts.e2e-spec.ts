@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 const runId = `p${Date.now().toString(36)}`;
 const emailFor = (name: string) => `${name}@${runId}.test`;
 
@@ -42,14 +43,16 @@ describe('Posts and categories (e2e)', () => {
       request(app.getHttpServer())
         .post(url)
         .set('Cookie', user.cookie)
+        .set('Origin', origin)
         .send(data),
     patch: (url: string, data: object) =>
       request(app.getHttpServer())
         .patch(url)
         .set('Cookie', user.cookie)
+        .set('Origin', origin)
         .send(data),
     delete: (url: string) =>
-      request(app.getHttpServer()).delete(url).set('Cookie', user.cookie),
+      request(app.getHttpServer()).delete(url).set('Cookie', user.cookie).set('Origin', origin),
   });
 
   async function signUp(name: string): Promise<TestUser> {
@@ -94,7 +97,7 @@ describe('Posts and categories (e2e)', () => {
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true })
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     [ada, cy, dee] = await Promise.all(['ada', 'cy', 'dee'].map(signUp));

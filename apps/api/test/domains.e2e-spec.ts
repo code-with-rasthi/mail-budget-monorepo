@@ -8,6 +8,7 @@ import { DomainsService } from '../src/domains/domains.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 // Without Cloudflare settings outside production, domains use the simulator:
 // pending when added, verified on the first check.
 const runId = `dom${Date.now().toString(36)}`;
@@ -22,8 +23,8 @@ describe('Custom domains (e2e)', () => {
   const as = {
     get: (url: string) => api().get(url).set('Cookie', cookie),
     post: (url: string, data?: object) =>
-      api().post(url).set('Cookie', cookie).send(data),
-    delete: (url: string) => api().delete(url).set('Cookie', cookie),
+      api().post(url).set('Cookie', cookie).set('Origin', origin).send(data),
+    delete: (url: string) => api().delete(url).set('Cookie', cookie).set('Origin', origin),
   };
   const site = (host: string) =>
     api().get(`/v1/public/sites?host=${encodeURIComponent(host)}`);
@@ -34,7 +35,7 @@ describe('Custom domains (e2e)', () => {
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true })
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     const res = await api()

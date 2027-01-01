@@ -7,7 +7,11 @@ import { json, raw } from 'express';
 import { useVisitorIp } from './common/visitor-ip.js';
 import type { Env } from './config/env.js';
 
-/** App-wide HTTP setup, shared by main.ts and the e2e tests so both run the same stack. */
+/**
+ * App-wide HTTP setup, shared by main.ts and the e2e tests so both run the same stack.
+ * Create the app with { bodyParser: false }: Nest's default also reads HTML form bodies,
+ * which any website can send here without asking. The parsers we need are below.
+ */
 export function setupApp(app: INestApplication) {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   // First, so everything after it sees the visitor's own address in req.ip.

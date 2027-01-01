@@ -15,6 +15,7 @@ import { NewslettersService } from '../src/email/newsletters.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 // The web app's renderer is replaced: it runs in another process. What matters here is
 // that its placeholders are filled in per subscriber.
 const renders: RenderInput[] = [];
@@ -69,10 +70,10 @@ describe('Newsletters by email (e2e)', () => {
   const as = {
     get: (url: string) => api().get(url).set('Cookie', cookie),
     post: (url: string, data?: object) =>
-      api().post(url).set('Cookie', cookie).send(data),
+      api().post(url).set('Cookie', cookie).set('Origin', origin).send(data),
     patch: (url: string, data?: object) =>
-      api().patch(url).set('Cookie', cookie).send(data),
-    delete: (url: string) => api().delete(url).set('Cookie', cookie),
+      api().patch(url).set('Cookie', cookie).set('Origin', origin).send(data),
+    delete: (url: string) => api().delete(url).set('Cookie', cookie).set('Origin', origin),
   };
 
   async function sendPost(title: string, fields: object = {}) {
@@ -105,7 +106,7 @@ describe('Newsletters by email (e2e)', () => {
       .overrideProvider(NewsletterRenderer)
       .useValue(fakeRenderer)
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     mailbox = app.get(MailTransport) as InMemoryMailTransport;
@@ -423,6 +424,7 @@ describe('Newsletters by email (e2e)', () => {
       await api()
         .post(`${base}/posts/${postId}/test-email`)
         .set('Cookie', writer)
+        .set('Origin', origin)
         .expect(200);
       await api()
         .get(`${base}/email-sends?postId=${postId}`)
@@ -436,6 +438,7 @@ describe('Newsletters by email (e2e)', () => {
       await api()
         .post(`${base}/posts/${own.body.id}/test-email`)
         .set('Cookie', writer)
+        .set('Origin', origin)
         .expect(200);
     });
 

@@ -397,7 +397,7 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       return originalGet(key, opts as { infer: true });
     }) as typeof realConfig.get);
 
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
 
     prisma = app.get(PrismaService);

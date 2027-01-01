@@ -313,7 +313,7 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
       .useValue(mailbox)
       .compile();
 
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     originalTransaction = prisma.$transaction.bind(prisma);

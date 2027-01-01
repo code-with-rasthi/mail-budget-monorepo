@@ -9,6 +9,7 @@ import { TokenService } from '../src/auth/token.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 const runId = `reset-${Date.now().toString(36)}`;
 const emailFor = (name: string) => `${name}@${runId}.test`;
 const oldPassword = 'the-old-password';
@@ -21,7 +22,7 @@ async function createApp(opts: { throttle: boolean }) {
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true });
   const app = setupApp(
-    (await builder.compile()).createNestApplication(),
+    (await builder.compile()).createNestApplication({ bodyParser: false }),
   ) as INestApplication<App>;
   await app.init();
   return app;
@@ -117,6 +118,7 @@ describe('Password reset (e2e)', () => {
       await http()
         .post('/v1/auth/refresh')
         .set('Cookie', `mb_refresh=${cookieValue(device, 'mb_refresh')}`)
+        .set('Origin', origin)
         .expect(401);
     }
     await login(email, oldPassword).expect(401);

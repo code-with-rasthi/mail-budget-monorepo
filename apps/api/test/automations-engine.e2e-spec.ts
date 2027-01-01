@@ -191,7 +191,7 @@ describe('Automation admission and engine (e2e)', () => {
     const builder = Test.createTestingModule({ imports: [AppModule] })
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true });
-    app = setupApp((await builder.compile()).createNestApplication());
+    app = setupApp((await builder.compile()).createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     config = app.get(ConfigService);

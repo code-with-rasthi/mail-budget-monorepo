@@ -13,6 +13,7 @@ import { apiError } from '../src/common/errors.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 const runId = `pay${Date.now().toString(36)}`;
 const WEBHOOK_SECRET = 'whsec_only_for_tests';
 const signer = new Stripe('sk_test_only_for_tests').webhooks;
@@ -77,7 +78,7 @@ async function start(stripe?: StripeGateway) {
     .useValue({ canActivate: () => true });
   if (stripe) builder = builder.overrideProvider(StripeGateway).useValue(stripe);
   const app: INestApplication<App> = setupApp(
-    (await builder.compile()).createNestApplication(),
+    (await builder.compile()).createNestApplication({ bodyParser: false }),
   );
   await app.init();
   return app;
@@ -97,7 +98,7 @@ describe('Paid plans and Stripe (e2e)', () => {
       .find((c) => c.startsWith('mb_access='))!
       .split(';')[0];
     const send = (method: 'get' | 'post' | 'patch' | 'delete', path: string, body?: object) =>
-      request(server.getHttpServer())[method](`/v1/publications${path}`).set('Cookie', cookie).send(body);
+      request(server.getHttpServer())[method](`/v1/publications${path}`).set('Cookie', cookie).set('Origin', origin).send(body);
     return { id: res.body.id as string, send };
   }
   type Person = Awaited<ReturnType<typeof person>>;

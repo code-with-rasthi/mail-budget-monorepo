@@ -64,7 +64,7 @@ describe('Who can read a post (e2e)', () => {
       .overrideProvider(StripeGateway)
       .useValue(new StripeOn())
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
 

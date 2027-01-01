@@ -207,7 +207,7 @@ describe('Segment transfers (e2e)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     db = app.get(PrismaService);
     events = app.get(EmailEventsService);

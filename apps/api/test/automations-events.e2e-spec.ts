@@ -150,7 +150,7 @@ describe('Automation events (e2e)', () => {
       .useValue({ canActivate: () => true })
       .overrideProvider(NewsletterRenderer)
       .useValue(renderer);
-    app = setupApp((await builder.compile()).createNestApplication());
+    app = setupApp((await builder.compile()).createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     config = app.get(ConfigService);

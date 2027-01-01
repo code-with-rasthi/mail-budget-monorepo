@@ -21,6 +21,7 @@ import { SubscriberMailer } from '../src/email/subscriber-mailer.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 const runId = `win${Date.now().toString(36)}`;
 const at = (name: string) => `${name}@${runId}.test`;
 const text = (html: string) => ({
@@ -56,10 +57,10 @@ describe('The Send window (e2e)', () => {
   const as = {
     get: (url: string) => api().get(url).set('Cookie', cookie),
     post: (url: string, data?: object) =>
-      api().post(url).set('Cookie', cookie).send(data),
+      api().post(url).set('Cookie', cookie).set('Origin', origin).send(data),
     patch: (url: string, data?: object) =>
-      api().patch(url).set('Cookie', cookie).send(data),
-    delete: (url: string) => api().delete(url).set('Cookie', cookie),
+      api().patch(url).set('Cookie', cookie).set('Origin', origin).send(data),
+    delete: (url: string) => api().delete(url).set('Cookie', cookie).set('Origin', origin),
   };
   const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString();
   const zone = 'Asia/Karachi';
@@ -133,7 +134,7 @@ describe('The Send window (e2e)', () => {
       .useValue(fakeRenderer)
       .compile();
     const created: INestApplication<App> = setupApp(
-      moduleRef.createNestApplication(),
+      moduleRef.createNestApplication({ bodyParser: false }),
     ) as INestApplication<App>;
     await created.init();
     return created;
@@ -870,7 +871,7 @@ describe('The Send window (e2e)', () => {
       .set('Cookie', writer)
       .send({ version: post.version, title: 'Sneaky' })
       .expect(403);
-    await api().delete(url).set('Cookie', writer).expect(403);
+    await api().delete(url).set('Cookie', writer).set('Origin', origin).expect(403);
     await as.post(`${base}/email-sends/${body.id}/cancel`).expect(200);
     await api()
       .patch(url)

@@ -223,7 +223,7 @@ describe('Automations slice 7b: readers list, diagnostics and operations (e2e)',
       .overrideProvider(NewsletterRenderer)
       .useValue(renderer)
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
 
     prisma = app.get(PrismaService);

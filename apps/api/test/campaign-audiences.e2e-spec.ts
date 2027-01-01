@@ -349,7 +349,7 @@ describe('Campaign audiences (e2e)', () => {
       .overrideProvider(NewsletterRenderer)
       .useValue(fakeRenderer)
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     db = app.get(PrismaService);
     mailbox = app.get(MailTransport) as InMemoryMailTransport;

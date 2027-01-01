@@ -11,6 +11,7 @@ import {
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 // Every test user gets an address under this domain and is deleted afterwards.
 // The API's own host (API_URL); Google sends the browser back there.
 const API_HOST = 'localhost:4000';
@@ -43,7 +44,7 @@ async function createApp(opts: { throttle: boolean }) {
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true });
   const app = setupApp(
-    (await builder.compile()).createNestApplication(),
+    (await builder.compile()).createNestApplication({ bodyParser: false }),
   ) as INestApplication<App>;
   await app.init();
   return app;
@@ -209,12 +210,14 @@ describe('Auth (e2e)', () => {
       const refreshed = await http()
         .post('/v1/auth/refresh')
         .set('Cookie', `mb_refresh=${refresh}`)
+        .set('Origin', origin)
         .expect(200);
       const newRefresh = cookieValue(refreshed, 'mb_refresh')!;
       expect(newRefresh).not.toBe(refresh);
       const late = await http()
         .post('/v1/auth/refresh')
         .set('Cookie', `mb_refresh=${refresh}`)
+        .set('Origin', origin)
         .expect(401);
       // A late duplicate must not wipe the cookies the first request just renewed.
       expect(cookiesOf(late)).toEqual([]);
@@ -223,10 +226,12 @@ describe('Auth (e2e)', () => {
       await http()
         .post('/v1/auth/logout')
         .set('Cookie', `mb_refresh=${newRefresh}`)
+        .set('Origin', origin)
         .expect(204);
       await http()
         .post('/v1/auth/refresh')
         .set('Cookie', `mb_refresh=${newRefresh}`)
+        .set('Origin', origin)
         .expect(401);
     });
 
@@ -266,6 +271,7 @@ describe('Auth (e2e)', () => {
       await http()
         .post('/v1/auth/refresh')
         .set('Cookie', `mb_refresh=${squatterRefresh}`)
+        .set('Origin', origin)
         .expect(401);
       await http()
         .post('/v1/auth/login')

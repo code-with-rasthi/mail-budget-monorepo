@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 describe('Publication image library (e2e)', () => {
   const runId = `assets${Date.now().toString(36)}`;
   const email = `owner@${runId}.test`;
@@ -18,7 +19,7 @@ describe('Publication image library (e2e)', () => {
   beforeAll(async () => {
     vi.stubEnv('CLOUDINARY_URL', 'cloudinary://12345:test-secret@assets-test');
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = setupApp(module.createNestApplication());
+    app = setupApp(module.createNestApplication({ bodyParser: false }));
     await app.init();
     const user = await request(app.getHttpServer()).post('/v1/auth/signup')
       .send({ email, password: 'a-long-enough-password', name: 'Media tester' }).expect(201);
@@ -43,7 +44,7 @@ describe('Publication image library (e2e)', () => {
 
   const browse = (url: string) => request(app.getHttpServer()).get(url).set('Cookie', cookie);
   const complete = (url: string, id: string) => request(app.getHttpServer())
-    .post(`${url}/${id}/complete`).set('Cookie', cookie);
+    .post(`${url}/${id}/complete`).set('Cookie', cookie).set('Origin', origin);
 
   async function startUpload(filename: string) {
     const started = await request(app.getHttpServer()).post(`${primary}/uploads`)

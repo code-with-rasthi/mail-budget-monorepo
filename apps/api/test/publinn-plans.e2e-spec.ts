@@ -57,7 +57,7 @@ async function start(enabled: boolean) {
     .useValue(settings)
     .compile();
   const app: INestApplication<App> = setupApp(
-    moduleRef.createNestApplication(),
+    moduleRef.createNestApplication({ bodyParser: false }),
   );
   await app.init();
   // Stripe itself is tested elsewhere.

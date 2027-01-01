@@ -211,7 +211,7 @@ describe('Automations acceptance: the six prototype flows (e2e)', () => {
         renderWelcome: (input: WelcomeRenderInput) => Promise.resolve(renderWelcomeEmail(input.welcome, input.publication, input.baseUrl)),
       })
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     mailbox = app.get(MailTransport) as InMemoryMailTransport;

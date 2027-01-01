@@ -5,6 +5,7 @@ import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { PublicationAccessGuard } from './access/publication-access.guard.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { AuthModule } from './auth/auth.module.js';
+import { CsrfGuard } from './auth/csrf.guard.js';
 import { PasswordResetModule } from './auth/password-reset.module.js';
 import { AuthorsModule } from './authors/authors.module.js';
 import { AutomationsModule } from './automations/automations.module.js';
@@ -65,7 +66,9 @@ import { WebsiteModule } from './website/website.module.js';
     AutomationsModule,
   ],
   providers: [
-    // Global guards run in this order: who are you, then what can you do in this publication.
+    // Global guards run in this order: did the web app send this, who are you, then what can
+    // you do in this publication.
+    { provide: APP_GUARD, useClass: CsrfGuard },
     { provide: APP_GUARD, useExisting: AuthGuard },
     PublicationAccessGuard,
     { provide: APP_GUARD, useExisting: PublicationAccessGuard },
