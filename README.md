@@ -56,7 +56,7 @@ Each publication's published website is served by the web app at `<slug>.mailbud
 | ------------------------- | --------------- | -------------------------------------------------------------------------------------- |
 | `SITE_DOMAIN`             | API             | `mailbudget.app` (plus `localhost` outside production)                                 |
 | `NEXT_PUBLIC_SITE_DOMAIN` | web, build time | `mailbudget.app`                                                                       |
-| `NEXT_PUBLIC_AUTOMATIONS` | web, build time | Empty, which hides Automations. `demo` shows the screens with sample data ([docs](docs/automations.md)) |
+| `NEXT_PUBLIC_AUTOMATIONS` | web, build time | Empty, which hides Automations. `demo` shows the screens with sample data, `api` with the real API ([docs](docs/automations.md)) |
 | `API_INTERNAL_URL`        | web, run time   | `NEXT_PUBLIC_API_URL`; set it when the web server reaches the API at a private address |
 
 ## AWS

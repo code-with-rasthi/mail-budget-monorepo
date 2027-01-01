@@ -1,6 +1,6 @@
 # Automations
 
-Emails that send themselves when a reader does something. The screens and the API are both built. Making, changing, testing, turning on, turning off, publishing changes, deleting, the results and the readers inside are connected. Choosing another form and the confirmation page for the form start are not connected yet, so the screens stay hidden from everyone.
+Emails that send themselves when a reader does something. The screens and the API are both built and connected. They stay hidden until the steps under "Before launch" are done.
 
 ## Turning the screens on
 
@@ -10,7 +10,7 @@ Emails that send themselves when a reader does something. The screens and the AP
 | --- | --- |
 | empty, or anything else | The menu entry is hidden and the pages say that they are not available yet. Use this for customers |
 | `demo` | Sample data, kept in the browser's local storage for each publication. No automation route is called and no email is sent |
-| `api` | The real API. What is not connected yet is switched off on the screens, and its functions fail instead of answering with sample data |
+| `api` | The real API. What only the samples have is not shown, and its functions fail instead of answering with sample data |
 
 Open **Automations** under **Email** in the menu. People need the `publication.update` permission. In `demo`, the dashed bar at the top of the list lets you try a lost connection, a missing mailing address and an empty list, and start again with the first samples.
 
@@ -33,20 +33,26 @@ The screens are in `apps/web/src/components/dashboard`, in the files that start 
 
 ## What is connected
 
-| Connected | Not connected yet |
-| --- | --- |
-| List and its totals, make, rename, copy, delete | |
-| Publish changes to one that is on | |
-| Undo after turning off, deleting and publishing | |
-| Which goals and starts can be picked now | |
-| Check before turning on, turn on, turn off and its undo | |
-| "Try it on me" test emails and their progress | |
-| Steps: add, change, remove, undo a removal | |
-| Choices of forms, segments, plans, tags and links | |
-| Emails: open, change, copy a sent or ready-made one | Choosing another form after we turned it off |
-| Results, "needs attention", readers inside, adding readers | The confirmation page for the form start |
+Everything the API has a route for:
 
-To connect the next one: write its call in `automation-live.ts`, use it in `automations-api.ts` instead of `sample(…)`, and take away the `automationsConnected` check that switches it off on the screen.
+- The list with its totals, and making, renaming, copying and deleting an automation.
+- The steps and emails, and the choices of forms, segments, plans, tags and links.
+- "Try it on me", the check, turning on and off, publishing changes, and undo.
+- Results, "needs attention", the readers inside, and adding readers.
+- Repairing a form, and the public page where a visitor confirms a form request.
+
+## Before launch
+
+1. Follow "Rollout" in [backend.md](backend.md). The switches are variables of the API, off by default, and changing one needs a restart. The infrastructure code does not set them yet.
+2. Set `AUTOMATIONS_ADMISSION_ENABLED` and `AUTOMATIONS_DISPATCH_ENABLED` to `true` together. Until then the window says that turning on is not possible.
+3. Build the web app with `NEXT_PUBLIC_AUTOMATIONS=api`.
+4. For automations that start with a form, set `AUTOMATIONS_FORM_CONFIRMATION_URL` to `https://<the app's address>/automations/confirm`, without a `#`. Open that address once: without a link it says "This link doesn't work". Then set `AUTOMATIONS_FORM_CONFIRMATION_ENABLED` to `true`. Without both, the form start cannot be picked.
+
+When the app moves to another address, change `AUTOMATIONS_FORM_CONFIRMATION_URL` too. `WEB_ORIGIN` of the API has to allow that address.
+
+## Not in this release
+
+Clicks on the website as a start, checking whether links work, webhooks, dates other than the first signup anniversary, more than one start, A/B tests, checks with more than two ways, a reader's own time zone, making a tag in the builder, pictures of emails, and a list of earlier tests.
 
 ## Rules for saving
 
@@ -72,6 +78,13 @@ To connect the next one: write its call in `automation-live.ts`, use it in `auto
 - "Repair form" shows when `allowedCommands` has `REPAIR_FORM` (`canRepairForm`). It turns the automation on again at once, without a check and without an undo. The window says this first.
 - With other changes there is no `REPAIR_FORM`. The button is then "Pick the form" and opens the start. A 409 `unpublished_changes` leads there too, after loading the newest version.
 - A form that is not live or that is part of signing up cannot be chosen. The box for the agreement is always the person's own choice.
+
+## Confirming a form request
+
+- `/automations/confirm` is where the email after a form leads. It works without signing in, and also when the Automations screens are hidden, because a visitor can still have a link.
+- It shares `ContactEmailLink` with the links for website messages. It takes the token out of the address bar and the history as soon as the page runs, and keeps it in memory only.
+- Loading the page sends nothing, because mail scanners open links. Only the button sends the token, without cookies and without a referrer. Search engines are told not to list the page.
+- An invalid, used or expired link shows one message. The API does not say which it is, on purpose.
 
 ## Turning on and off
 

@@ -95,3 +95,12 @@ test("the emailed link's button answers with the publication, or why it failed",
   reply(t, 429, {});
   await assert.rejects(sendReceiverLink("stop", "t"), /Wait a minute/);
 });
+
+test("confirming a form's emails sends only the secret, without cookies or a referrer", async (t) => {
+  const calls = reply(t, 200, { confirmed: true });
+  await sendReceiverLink("emails", "secret");
+  assert.ok(calls[0].url.endsWith("/v1/public/automation-confirmations"));
+  assert.deepEqual([calls[0].method, calls[0].credentials, calls[0].referrerPolicy, calls[0].body], ["POST", "omit", "no-referrer", { token: "secret" }]);
+  reply(t, 400, { code: "confirmation_invalid" });
+  await assert.rejects(sendReceiverLink("emails", "secret"), { status: 400 });
+});
