@@ -153,8 +153,8 @@ export function StartPanel({ automation, close, save }: { automation: Automation
   const { graph, id, revision } = automation;
   const { trigger, audience } = graph;
   // The revision makes it count again after every saved change.
-  const load = useCallback(() => (revision && !automationsConnected ? preflight(publication.id, id) : Promise.reject()), [publication.id, id, revision]);
-  const readers = useLoad(load).data?.affectedReaders.future;
+  const load = useCallback(() => (!automationsConnected ? preflight(publication.id, { id, revision }) : Promise.reject()), [publication.id, id, revision]);
+  const readers = useLoad(load).data?.affectedReaders.future ?? undefined;
   const unavailable = useUnavailable()?.triggers;
   const setTrigger = (next: WorkflowTrigger) => save({ ...graph, trigger: next });
   return (

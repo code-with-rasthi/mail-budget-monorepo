@@ -1,19 +1,21 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { automationsConnected } from "@/dashboard/automation-source";
 import { lengthInDays } from "@/dashboard/automation-workflow";
 import { getAutomation, turnOff, type AutomationDetail, type DrainMode } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
-import { AutomationDialog, Choices, count, shortDate } from "./automation-shared";
+import { AutomationDialog, AutomationNote, Choices, count, shortDate } from "./automation-shared";
 import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
 import { Button } from "./ui";
 import css from "./automations.module.css";
 
 /** What happens now to the readers who were inside when it was turned off. */
 export function afterTurningOff({ drainMode, drainsUntil }: AutomationDetail, inside: number) {
-  if (!inside && drainMode === "STOP") return "The readers who were inside get nothing more from it.";
+  if (!inside) return drainMode === "STOP" ? "The readers who were inside get nothing more from it." : "New readers do not get these emails.";
   const who = inside === 1 ? "The reader inside" : `The ${count(inside)} readers inside`;
   if (drainMode === "FINISH" && drainsUntil) return `${who} ${inside === 1 ? "gets" : "get"} their last emails by ${shortDate(drainsUntil)}.`;
+  if (drainMode === "FINISH") return `${who} still ${inside === 1 ? "gets" : "get"} their last emails.`;
   if (drainMode === "STOP") return `${who} ${inside === 1 ? "gets" : "get"} nothing more from this one.`;
   return "New readers do not get these emails.";
 }
@@ -34,12 +36,15 @@ export function TurnOffDialog({ id, close, done }: { id: string; close: () => vo
   const inside = data?.metrics.inside ?? 0;
 
   async function confirm() {
+    if (!data) return;
     setBusy(true);
     try {
-      done(await turnOff(publication.id, id, readers));
+      done(await turnOff(publication.id, data, readers));
     } catch (problem) {
       setError(errorMessage(problem));
       setBusy(false);
+      // Someone else may have changed it, so the next try starts from what is saved now.
+      if (automationsConnected) refresh();
     }
   }
   return (
@@ -48,9 +53,12 @@ export function TurnOffDialog({ id, close, done }: { id: string; close: () => vo
       {inside > 0 && data && (
         <Choices showLabel label={inside === 1 ? "What about the reader inside?" : `What about the ${count(inside)} readers inside?`}
           value={readers} onChange={setReaders} options={[
-            { value: "FINISH", title: "Let them finish", detail: `They still get their last emails, until ${lastDay(data)}.` },
+            { value: "FINISH", title: "Let them finish", detail: `They still get their last emails${automationsConnected ? "" : `, until ${lastDay(data)}`}.` },
             { value: "STOP", title: "Stop for them too", detail: "They get nothing more from this one." },
           ]} />
+      )}
+      {automationsConnected && data?.trigger.type === "SIGNUP" && (
+        <AutomationNote tone="yellow">Your older welcome email does not turn on by itself. Check it in your email settings, or new readers may get no welcome.</AutomationNote>
       )}
       <SegmentProblem error={error || loadError} retry={loadError ? refresh : undefined} />
       <div className={css.dialogActions}>

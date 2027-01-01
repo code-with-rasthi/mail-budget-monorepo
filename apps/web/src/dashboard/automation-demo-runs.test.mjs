@@ -20,7 +20,7 @@ const turnOn = (automation, input = {}) => demo.activate(pub, automation.id, {
 test("turning on can take the last 30 days, and can replace the older welcome email", () => {
   const made = demo.create(pub, "Noma", { starterKey: "welcome-new-readers" });
   const check = demo.preflight(pub, made.id);
-  assert.deepEqual([check.issues, check.emails, check.links, check.affectedReaders], [[], 3, 6, { future: 410, last30Days: 412 }]);
+  assert.deepEqual([check.issues, check.emails, check.links, check.affectedReaders], [[], 3, 6, { future: 410, last30Days: 412, notWelcomed: null }]);
   assert.deepEqual([check.welcomeEmailOn, check.otherSignupAutomations], [true, ["Welcome new readers"]]);
   const on = turnOn(made, { audience: "INCLUDE_LAST_30_DAYS", welcomePolicy: "REPLACE" });
   assert.deepEqual([on.state, on.metrics.inside, on.hasUnpublishedChanges], ["ON", 412, false]);

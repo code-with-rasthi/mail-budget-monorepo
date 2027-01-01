@@ -32,7 +32,7 @@ export function SaveChangesDialog({ automation, change, problems, close, show, u
   async function save() {
     setBusy(true);
     try {
-      const { issues } = await preflight(publication.id, automation.id);
+      const { issues } = await preflight(publication.id, automation);
       if (issues.length) return problems(issues);
       await change((current) => publishChanges(publication.id, current.id, current.revision, readers), true);
       close();

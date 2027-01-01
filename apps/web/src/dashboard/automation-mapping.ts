@@ -1,10 +1,11 @@
 /** What the automation API answers, and how that becomes what the screens show. */
 import type { NewsletterDesign } from "../content/model.ts";
 import type { StarterKey } from "./automation-starters.ts";
-import { emailSteps, type EmailWords, type TriggerType, type WorkflowGraph, type WorkflowTrigger } from "./automation-workflow.ts";
+import { emailSteps, type EmailWords, type TriggerType, type WorkflowGraph, type WorkflowIssue, type WorkflowTrigger } from "./automation-workflow.ts";
 import type { Names } from "./automation-words.ts";
 import type {
-  AutomationDetail, AutomationEmail, AutomationList, AutomationOption, AutomationRow, AutomationState, DrainMode, OptionKind, SentEmail,
+  AutomationDetail, AutomationEmail, AutomationList, AutomationOption, AutomationRow, AutomationState, DrainMode, Operation, OptionKind, Preflight,
+  SentEmail,
 } from "./automations-api";
 
 export type Page<T> = { items: T[]; nextCursor: string | null };
@@ -47,6 +48,7 @@ export type ApiCatalog = {
   goals: (Availability & { key: StarterKey })[];
   triggers: (Availability & { type: TriggerType })[];
   emailStarters: { key: string; name: string; description: string }[];
+  capabilities: { admissionEnabled: boolean; dispatchEnabled: boolean };
 };
 export type ApiSentEmail = { id: string; subject: string; sentAt: string };
 type FormField = { id: string; label: string };
@@ -164,3 +166,35 @@ export const toUnavailable = ({ goals, triggers }: Pick<ApiCatalog, "goals" | "t
   goals: unavailable(goals, (goal) => goal.key) as Partial<Record<StarterKey, string>>,
   triggers: unavailable(triggers, (trigger) => trigger.type) as Partial<Record<TriggerType, string>>,
 });
+
+export type ApiPreflight = {
+  revision: number;
+  ready: boolean;
+  issues: WorkflowIssue[];
+  warnings: WorkflowIssue[];
+  emailCount: number;
+  linkChecks: { url: string | null; syntax: string; internal: string | null; reachability: "unverified" | null }[];
+  affectedReaders: { last30Days: number | null; last30DaysNotWelcomed: number | null };
+  estimatedMonthly: number | null;
+  conflicts: { welcomeEmail: { queuedToCancel: number } | null; otherSignupAutomations: { id: string; name: string }[] };
+  confirmationId: string | null;
+};
+/** Without these switches readers do not come in, or get no email. Then replacing the older welcome email would leave new readers with nothing. */
+export const whyPaused = ({ capabilities }: Pick<ApiCatalog, "capabilities">) =>
+  capabilities.admissionEnabled && capabilities.dispatchEnabled ? null
+    : "Automations are paused at Publinn right now. Readers would not get these emails, so you cannot turn this on yet.";
+export const toPreflight = (check: ApiPreflight, blocked: string | null): Preflight => ({
+  issues: check.issues, warnings: check.warnings.map(({ message }) => message), blocked, emails: check.emailCount,
+  // The API does not open links, so none of them is known to work.
+  links: 0, uncheckedLinks: check.linkChecks.filter(({ reachability }) => reachability === "unverified").length,
+  affectedReaders: {
+    future: check.estimatedMonthly, last30Days: check.affectedReaders.last30Days, notWelcomed: check.affectedReaders.last30DaysNotWelcomed,
+  },
+  welcomeEmailOn: !!check.conflicts.welcomeEmail, welcomeEmailsWaiting: check.conflicts.welcomeEmail?.queuedToCancel ?? 0,
+  otherSignupAutomations: check.conflicts.otherSignupAutomations.map(({ name }) => name),
+  confirmationId: check.ready ? check.confirmationId : null,
+});
+
+export type ApiOperation = { status: string; processed: number; total: number };
+export const toOperation = ({ status, processed, total }: ApiOperation): Operation =>
+  ({ done: ["COMPLETED", "CANCELED", "FAILED"].includes(status), failed: status === "FAILED" || status === "CANCELED", processed, total });

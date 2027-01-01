@@ -8,7 +8,7 @@ import { automationsConnected } from "@/dashboard/automation-source";
 import { plural } from "@/dashboard/automation-workflow";
 import { triggerIcon } from "@/dashboard/automation-starters";
 import {
-  activate, copyAutomation, deleteAutomation, getAutomation, listAutomations, restoreAutomation, type AutomationList, type AutomationRow,
+  activate, copyAutomation, deleteAutomation, getAutomation, listAutomations, restoreAutomation, undoTurnOff, type AutomationList, type AutomationRow,
 } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import {
@@ -40,7 +40,7 @@ export function AutomationsScreen() {
   const [turningOn, setTurningOn] = useState<AutomationRow | null>(null);
   const router = useRouter();
   /** One that Publinn turned off needs another form first, which its own page asks for. */
-  const turnOn = (row: AutomationRow) => (row.offReason ? router.push(automationPath(row.id, "results")) : setTurningOn(row));
+  const turnOn = (row: AutomationRow) => (row.offReason ? router.push(automationPath(row.id, automationsConnected ? "steps" : "results")) : setTurningOn(row));
 
   const run = (action: () => Promise<void>) =>
     void action().then(refresh, (problem) => {
@@ -63,7 +63,7 @@ export function AutomationsScreen() {
   return (
     <div className={css.page}>
       {automationsConnected
-        ? <AutomationNote>You can make and change automations here. Turning them on or off, test emails, results and deleting are not ready yet.</AutomationNote>
+        ? <AutomationNote>You can make and change automations here. Test emails, results and deleting are not ready yet.</AutomationNote>
         : <SampleBar publicationId={publicationId} changed={refresh} />}
       {error ? <Panel className={css.padded}><SegmentProblem error={error} retry={refresh} /></Panel>
         : !data ? <AutomationsLoading />
@@ -76,7 +76,7 @@ export function AutomationsScreen() {
             <Totals summary={data.summary} />
             <Panel className={`${table.recordsPanel} ${css.listPanel}`}>
               <h2>Your automations</h2>
-              {!automationsConnected && <p className={css.quiet}>Use the switch to turn one on or off.</p>}
+              <p className={css.quiet}>Use the switch to turn one on or off.</p>
               <div className={table.tableWrap}>
                 <table className={s.table}>
                   <thead>
@@ -104,12 +104,17 @@ export function AutomationsScreen() {
         <TurnOffDialog id={turningOff.id} close={() => setTurningOff(null)} done={(automation) => {
           setTurningOff(null);
           refresh();
-          show({ title: automation.name + " is off", detail: afterTurningOff(automation, turningOff.metrics.inside ?? 0) });
+          show({
+            title: automation.name + " is off", detail: afterTurningOff(automation, automation.wasInside ?? turningOff.metrics.inside ?? 0),
+            action: automation.undo && { label: "Undo", onClick: () => run(async () => {
+              await undoTurnOff(publicationId, automation, (summary) => show({ title: automation.name + " is on again", detail: summary }));
+            }) },
+          });
         }} />
       )}
       {turningOn && (
         <TurnOnFlow close={() => setTurningOn(null)} done={refresh} load={() => getAutomation(publicationId, turningOn.id)}
-          activate={(input) => activate(publicationId, turningOn.id, input)} />
+          activate={async (input) => activate(publicationId, await getAutomation(publicationId, turningOn.id), input)} />
       )}
       {toast}
     </div>
@@ -136,7 +141,7 @@ function Row({ row, copy, remove, turn }: { row: AutomationRow; copy: () => void
       <td data-label="On or off">
         {draft ? <Badge status="Draft">Not finished</Badge> : (
           <span className={css.switchCell}>
-            <SettingsSwitch checked={row.state === "ON"} aria-label={`${row.name} is ${row.state === "ON" ? "on" : "off"}`} disabled={automationsConnected}
+            <SettingsSwitch checked={row.state === "ON"} aria-label={`${row.name} is ${row.state === "ON" ? "on" : "off"}`}
               onChange={turn} />
             {row.state === "ON" ? "On" : "Off"}
           </span>

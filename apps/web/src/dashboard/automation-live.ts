@@ -1,18 +1,18 @@
 /** The automation API, in the shapes the screens use. automations-api.ts picks this or the sample data. */
-import { api } from "../lib/api.ts";
+import { api, ApiError } from "../lib/api.ts";
 import type { NewsletterDesign } from "../content/model.ts";
 import { createEmailDesign, readyEmails } from "./automation-emails.ts";
 import {
-  toApiGraph, toDetail, toEmail, toList, toOption, toSentEmail, toUnavailable, usedOptions, withNewestEmails, withSavedEmail,
+  toApiGraph, toDetail, toEmail, toList, toOperation, toOption, toPreflight, toSentEmail, toUnavailable, usedOptions, whyPaused, withNewestEmails, withSavedEmail,
   type ApiAutomation, type ApiAutomationList, type ApiAutomationRow, type ApiCatalog, type ApiCopiedEmail, type ApiEmail,
-  type ApiOptions, type ApiSentEmail, type Page,
+  type ApiOperation, type ApiOptions, type ApiPreflight, type ApiSentEmail, type Page,
 } from "./automation-mapping.ts";
 import { command } from "./automation-requests.ts";
 import { findStarter, startChoices, type StarterKey } from "./automation-starters.ts";
 import { blankGraph, emailSteps, type EmailWords, type WorkflowGraph, type WorkflowTrigger } from "./automation-workflow.ts";
 import type { Names } from "./automation-words.ts";
 import type {
-  AutomationDetail, AutomationEmail, AutomationOption, AutomationRow, AutomationVersion, EmailSource, OptionKind,
+  ActivateInput, AutomationDetail, AutomationEmail, AutomationOption, AutomationRow, AutomationVersion, DrainMode, EmailSource, OptionKind,
 } from "./automations-api";
 
 const base = (publicationId: string) => `/publications/${encodeURIComponent(publicationId)}/automations`;
@@ -111,4 +111,41 @@ export async function copyEmail(
   const saved = await command<ApiCopiedEmail>(emailPath(publicationId, automation.id, stepId) + "/copy", { expectedRevision: automation.revision, source });
   for (const { message } of saved.notices) notify?.(message);
   return withSavedEmail(automation, toEmail(saved)!, saved.revision);
+}
+
+type Saved = Pick<AutomationDetail, "id" | "revision">;
+export async function preflight(publicationId: string, { id, revision }: Saved) {
+  const [check, all] = await Promise.all([
+    api<ApiPreflight>(one(publicationId, id) + "/preflight", { method: "POST", body: { expectedRevision: revision, intent: "ACTIVATE" } }),
+    catalog(publicationId),
+  ]);
+  return toPreflight(check, whyPaused(all));
+}
+export async function activate(publicationId: string, automation: AutomationDetail, { expectedRevision, confirmationId, audience, welcomePolicy }: ActivateInput) {
+  // Asked again, because the check can be minutes old.
+  const paused = whyPaused(await catalog(publicationId));
+  if (paused) throw new Error(paused);
+  const answer = await command<ApiAutomation & { batchId: string | null }>(one(publicationId, automation.id) + "/activate", {
+    expectedRevision, confirmationId, audience, ...(welcomePolicy && { welcomePolicy }),
+  });
+  return { ...(await complete(publicationId, answer, automation)), adding: answer.batchId ?? undefined };
+}
+/** Something changed after the check, so it has to be done again. */
+export const needsNewCheck = (problem: unknown) =>
+  problem instanceof ApiError && ["preflight_stale", "confirmation_not_found", "version_conflict", "automation_not_ready"].includes(problem.code);
+export const operation = async (publicationId: string, id: string, operationId: string) =>
+  toOperation(await api<ApiOperation>(`${one(publicationId, id)}/operations/${encodeURIComponent(operationId)}`));
+
+export async function turnOff(publicationId: string, automation: AutomationDetail, mode: DrainMode) {
+  const answer = await command<ApiAutomation & { insideCount: number; estimatedLastDueAt?: string | null; undo: { token: string } }>(
+    one(publicationId, automation.id) + "/turn-off", { expectedRevision: automation.revision, mode });
+  const off = await complete(publicationId, answer, automation);
+  return { ...off, drainsUntil: answer.estimatedLastDueAt ?? null, wasInside: answer.insideCount, undo: { token: answer.undo.token, revision: answer.revision } };
+}
+export async function undo(publicationId: string, automation: AutomationDetail, told: (summary: string) => void) {
+  if (!automation.undo) throw new Error("This can no longer be undone.");
+  const { token, revision } = automation.undo;
+  const answer = await command<ApiAutomation & { summary: string }>(one(publicationId, automation.id) + "/undo", { expectedRevision: revision, token });
+  told(answer.summary);
+  return complete(publicationId, answer, automation);
 }

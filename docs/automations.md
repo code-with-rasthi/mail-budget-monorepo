@@ -1,6 +1,6 @@
 # Automations
 
-Emails that send themselves when a reader does something. The screens and the API are both built. Making and changing automations is connected. Testing, turning on, results and readers are not connected yet, so the screens stay hidden from everyone.
+Emails that send themselves when a reader does something. The screens and the API are both built. Making, changing, turning on and turning off automations is connected. Test emails, publishing changes, results and readers are not connected yet, so the screens stay hidden from everyone.
 
 ## Turning the screens on
 
@@ -33,8 +33,9 @@ The screens are in `apps/web/src/components/dashboard`, in the files that start 
 
 | Connected | Not connected yet |
 | --- | --- |
-| List and its totals, make, rename, copy | Delete, and undo |
-| Which goals and starts can be picked now | Check before turning on, turn on, turn off |
+| List and its totals, make, rename, copy | Delete, and its undo |
+| Which goals and starts can be picked now | |
+| Check before turning on, turn on, turn off and its undo | |
 | Steps: add, change, remove, undo a removal | "Try it on me" test emails |
 | Choices of forms, segments, plans, tags and links | Publish changes to one that is on |
 | Emails: open, change, copy a sent or ready-made one | Results, "needs attention", readers inside, adding readers |
@@ -50,6 +51,16 @@ To connect the next one: write its call in `automation-live.ts`, use it in `auto
 - `toApiGraph` leaves out `stopsEmails` and a reader's own time zone. The API refuses the first and does not have the second.
 - A new step gets an id that was never used, because results are kept by these ids.
 - A number that is `null` shows as a dash.
+
+## Turning on and off
+
+- Turning on needs a check first (`POST /:id/preflight`). Its `confirmationId` goes with the turn on. When the check is out of date (`needsNewCheck`), the window checks again and asks the person to look once more.
+- When the server says `admissionEnabled` or `dispatchEnabled` is false, the window says so and turning on is not possible. This is read again right before turning on.
+- The check does not open links. The window says how many were not checked and never says they work.
+- The older welcome email is only asked about when it is on too. `REPLACE` turns it off, `BOTH` keeps it on. Turning the automation off later does not turn the older one back on.
+- With earlier readers the API can answer 202. The window then follows the progress until they are all added.
+- Undo after turning off works for 30 seconds, and only with the `revision` of that same answer.
+- Changes made while it is on do not reach readers yet. Publishing them is not connected, so the screen says to turn it off and on again.
 
 ## Where the API and the screens differ
 

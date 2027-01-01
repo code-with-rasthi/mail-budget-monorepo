@@ -10,7 +10,7 @@ import {
   type EmailWords, type InsertPoint, type NewStep, type WorkflowGraph, type WorkflowIssue, type WorkflowStep,
 } from "@/dashboard/automation-workflow";
 import {
-  activate, copyEmail, getAutomation, renameAutomation, restoreVersion, saveDraft, saveEmail, type AutomationDetail, type EmailSource,
+  activate, copyEmail, undoTurnOff, getAutomation, renameAutomation, restoreVersion, saveDraft, saveEmail, type AutomationDetail, type EmailSource,
   type EmailVariant,
 } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
@@ -74,7 +74,7 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
   const open = (stepId: string | undefined, opened: boolean) => setOpening(({ times }) => ({ step: stepId, opened, times: times + 1 }));
   const issues = openIssues(found, automation);
   function showProblems(next: WorkflowIssue[]) {
-    setFound({ issues: next, emails: automation.emails });
+    setFound({ issues: next, graph: automation.graph, emails: automation.emails });
     close();
     const first = next.find((issue) => issue.stepId) ?? next.find((issue) => /^(trigger|audience)/.test(issue.path));
     if (first) open(first.stepId ?? "start", false);
@@ -99,11 +99,11 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
         <span className={css.saved} role="status">{error ? "Not saved" : saving ? "Saving…" : unpublished ? "Readers do not get your change yet" : <><Icon name="check" size={14} /> Saved</>}</span>
         {!automationsConnected && <span className={css.sampleTag}>Sample data</span>}
         <div className={css.headerActions}>
-          {automationsConnected && <span className={css.quiet}>Testing and turning on are not ready yet</span>}
+          {automationsConnected && <span className={css.quiet}>{unpublished ? "To give readers your change, turn it off and on again" : "Test emails are not ready yet"}</span>}
           {!automationsConnected && view === "steps" && emailSteps(graph).length > 0 && <Button onClick={() => setDialog("try")}>Try it on me</Button>}
           {unpublished && !automationsConnected && <Button variant="primary" onClick={() => setDialog("save")}>Save changes</Button>}
-          {power === "ON" ? (!unpublished || view !== "steps") && <Button disabled={automationsConnected} onClick={() => setDialog("turn off")}>Turn off</Button>
-            : <Button variant="primary" disabled={!graph.first || automationsConnected} onClick={() => setDialog(lostForm(automation) ? "form" : "turn on")}>Turn on</Button>}
+          {power === "ON" ? (!unpublished || view !== "steps" || automationsConnected) && <Button onClick={() => setDialog("turn off")}>Turn off</Button>
+            : <Button variant="primary" disabled={!graph.first} onClick={() => setDialog(lostForm(automation) ? "form" : "turn on")}>Turn on</Button>}
         </div>
       </header>
       {conflict ? (
@@ -128,8 +128,8 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
       {dialog === "turn on" && (
         <TurnOnFlow close={close} problems={showProblems} done={() => setFound(null)}
           // After the changes that are still being saved.
-          load={() => change(async (current) => current, true)}
-          activate={(input) => change((current) => activate(publication.id, current.id, input), true)} />
+          load={() => change(async (current) => (automationsConnected ? getAutomation(publication.id, current.id) : current), true)}
+          activate={(input) => change((current) => activate(publication.id, current, input), true)} />
       )}
       {dialog === "save" && (
         <SaveChangesDialog automation={automation} change={change} close={close} show={show} problems={showProblems}
@@ -144,7 +144,13 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
         <TurnOffDialog id={automation.id} close={close} done={(next) => {
           void change(async () => next);
           close();
-          show({ title: next.name + " is off", detail: afterTurningOff(next, automation.metrics.inside ?? 0) });
+          const { undo } = next;
+          show({
+            title: next.name + " is off", detail: afterTurningOff(next, next.wasInside ?? automation.metrics.inside ?? 0),
+            action: undo && { label: "Undo", onClick: () => void change((current) => undoTurnOff(publication.id, { ...current, undo },
+              (summary) => show({ title: next.name + " is on again", detail: summary })), true)
+              .catch((problem) => show({ title: "That was not undone", detail: errorMessage(problem), tone: "error" })) },
+          });
         }} />
       )}
       {dialog === "rename" && (

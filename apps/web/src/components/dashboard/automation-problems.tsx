@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { findIssues, issueText } from "@/dashboard/automation-words";
-import type { WorkflowGraph, WorkflowIssue } from "@/dashboard/automation-workflow";
+import { findStep, type WorkflowGraph, type WorkflowIssue } from "@/dashboard/automation-workflow";
 import { activate, preflight, saveDraft, type AutomationDetail } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import { AutomationDialog, Choices, count } from "./automation-shared";
@@ -22,11 +22,17 @@ export function lostForm({ offReason, graph, live }: AutomationDetail) {
 }
 
 /** What the last try to turn it on found, without what is fixed since. */
-export function openIssues(found: { issues: WorkflowIssue[]; emails: AutomationDetail["emails"] } | null, { graph, emails }: AutomationDetail) {
+export function openIssues(found: { issues: WorkflowIssue[] } & Pick<AutomationDetail, "graph" | "emails"> | null, { graph, emails }: AutomationDetail) {
   if (!found) return [];
   const now = findIssues(graph, emails);
-  const elsewhere = found.issues.filter(({ code, stepId }) =>
-    code === "mailing_address_required" || (code === "invalid_link" && stepId && emails[stepId]?.emailRevisionId === found.emails[stepId]?.emailRevisionId));
+  const known = new Set(now.map(({ code, stepId, path }) => code + (stepId ?? path)));
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  // What the check found counts until the part it is about is changed. The next check looks at it again.
+  const elsewhere = found.issues.filter(({ code, stepId, path }) => !known.has(code + (stepId ?? path)) && (
+    stepId ? !!findStep(graph, stepId) && same(findStep(graph, stepId), findStep(found.graph, stepId)) && emails[stepId]?.emailRevisionId === found.emails[stepId]?.emailRevisionId
+      : path.startsWith("trigger") ? same(graph.trigger, found.graph.trigger)
+      : path.startsWith("audience") ? same(graph.audience, found.graph.audience)
+      : path !== "steps" || same(graph.steps, found.graph.steps)));
   return [...now, ...elsewhere];
 }
 
@@ -42,7 +48,7 @@ export function Problems({ graph, on, issues, open }: { graph: WorkflowGraph; on
             <li key={issue.code + issue.stepId + issue.path}>
               {issueText(graph, issue)}{" "}
               {issue.code === "mailing_address_required" ? <Link href="/dashboard/email">Add your address</Link>
-                : issue.code !== "no_action_steps" && <button type="button" onClick={() => open(issue.stepId ?? "start")}>Show me</button>}
+                : (issue.stepId || /^(trigger|audience)/.test(issue.path)) && <button type="button" onClick={() => open(issue.stepId ?? "start")}>Show me</button>}
             </li>
           ))}
         </ul>
@@ -92,9 +98,9 @@ export function PickFormDialog({ change, close, done, problems }: {
     try {
       const saved = await change((current) =>
         saveDraft(publication.id, current, { ...current.graph, trigger: { type: "FORM_SUBMITTED", formId } }), true);
-      const { issues, confirmationId } = await preflight(publication.id, saved.id);
-      if (issues.length) return problems(issues);
-      done(await change((current) => activate(publication.id, current.id, {
+      const { issues, confirmationId } = await preflight(publication.id, saved);
+      if (issues.length || !confirmationId) return problems(issues);
+      done(await change((current) => activate(publication.id, current, {
         expectedRevision: current.revision, confirmationId, audience: "FUTURE", welcomePolicy: null,
       }), true));
     } catch (problem) {

@@ -2,7 +2,7 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { api, ApiError } from "../lib/api.ts";
 import * as live from "./automation-live.ts";
-import { toApiGraph, withNewestEmails } from "./automation-mapping.ts";
+import { toApiGraph, toPreflight, whyPaused, withNewestEmails } from "./automation-mapping.ts";
 import { command, isVersionConflict } from "./automation-requests.ts";
 import { findStarter } from "./automation-starters.ts";
 import { blankGraph, uniqueId } from "./automation-workflow.ts";
@@ -170,4 +170,69 @@ test("the ids of new steps are allowed by the API and never come back", () => {
   const ids = Array.from({ length: 50 }, () => uniqueId("ADD_TAG"));
   assert.equal(new Set(ids).size, 50);
   for (const id of ids) assert.match(id, /^[a-zA-Z0-9_-]{1,64}$/);
+});
+
+const switches = (admissionEnabled, dispatchEnabled) => ({ goals: [], triggers: [], emailStarters: [], capabilities: { admissionEnabled, dispatchEnabled } });
+const check = (over = {}) => ({
+  revision: 5, ready: true, issues: [], warnings: [], emailCount: 2, estimatedMonthly: null,
+  linkChecks: [
+    { url: "https://a.example/x", syntax: "valid", internal: "valid", reachability: "unverified" },
+    { url: "mailto:a@example.com", syntax: "valid", internal: null, reachability: null },
+  ],
+  affectedReaders: { future: 0, last30Days: 40, last30DaysNotWelcomed: 12 },
+  conflicts: { welcomeEmail: { queuedToCancel: 2 }, otherSignupAutomations: [{ id: "x", name: "Other" }] }, confirmationId: "c1", ...over,
+});
+
+test("the check never says that a link works, and keeps what is not known empty", () => {
+  const result = toPreflight(check({ warnings: [{ code: "paid", message: "Paid content" }] }), null);
+  assert.equal(result.links, 0);
+  assert.equal(result.uncheckedLinks, 1);
+  assert.deepEqual(result.affectedReaders, { future: null, last30Days: 40, notWelcomed: 12 });
+  assert.deepEqual([result.welcomeEmailOn, result.welcomeEmailsWaiting, result.otherSignupAutomations, result.warnings], [true, 2, ["Other"], ["Paid content"]]);
+  assert.equal(toPreflight(check({ ready: false }), null).confirmationId, null);
+});
+
+test("nothing can be turned on while the server does not let readers in or does not send", async () => {
+  assert.equal(whyPaused(switches(true, true)), null);
+  const automation = await open();
+  for (const off of [switches(false, true), switches(true, false)]) {
+    calls = [];
+    answers = [[200, off]];
+    await assert.rejects(live.activate("pub", automation, { expectedRevision: 5, confirmationId: "c1", audience: "FUTURE", welcomePolicy: "REPLACE" }), /paused/);
+    assert.deepEqual(calls.map(({ path }) => path), ["/catalog"]);
+  }
+});
+
+test("turning on sends a welcome choice only when there is one, and follows earlier readers", async () => {
+  const automation = await open();
+  const input = { expectedRevision: 5, confirmationId: "c1", audience: "INCLUDE_LAST_30_DAYS" };
+  answers = [(path) => path === "/catalog" ? [200, switches(true, true)] : [202, { ...answer({ state: "ON", revision: 6 }), batchId: "b1" }]];
+  const on = await live.activate("pub", automation, { ...input, welcomePolicy: null });
+  assert.deepEqual(calls[1].body, input);
+  assert.deepEqual([on.state, on.revision, on.adding], ["ON", 6, "b1"]);
+  await live.activate("pub", automation, { ...input, welcomePolicy: "BOTH" });
+  assert.equal(calls[3].body.welcomePolicy, "BOTH");
+  answers = [[200, { status: "RUNNING", processed: 3, total: 9 }], [200, { status: "COMPLETED", processed: 9, total: 9 }]];
+  assert.deepEqual(await live.operation("pub", "a1", "b1"), { done: false, failed: false, processed: 3, total: 9 });
+  assert.equal((await live.operation("pub", "a1", "b1")).done, true);
+});
+
+test("only a check that is out of date is done again", () => {
+  assert.equal(live.needsNewCheck(new ApiError(409, "preflight_stale", "")), true);
+  assert.equal(live.needsNewCheck(new ApiError(0, "network", "")), false);
+  assert.equal(live.needsNewCheck(new Error("x")), false);
+});
+
+test("turning off can be undone with the token and revision of that answer", async () => {
+  const automation = await open();
+  answers = [[200, { ...answer({ state: "OFF", revision: 8, drainMode: "FINISH" }), insideCount: 5, estimatedLastDueAt: "2027-01-05T09:00:00.000Z", undo: { token: "t0k" } }]];
+  const off = await live.turnOff("pub", { ...automation, revision: 7 }, "FINISH");
+  assert.deepEqual(calls[0].body, { expectedRevision: 7, mode: "FINISH" });
+  assert.deepEqual([off.drainsUntil, off.wasInside], ["2027-01-05T09:00:00.000Z", 5]);
+  const told = [];
+  answers = [[200, { ...answer({ state: "ON", revision: 9 }), summary: "It is on again." }]];
+  const back = await live.undo("pub", off, (summary) => told.push(summary));
+  assert.deepEqual(calls[1].body, { expectedRevision: 8, token: "t0k" });
+  assert.deepEqual([back.state, back.undo, told], ["ON", undefined, ["It is on again."]]);
+  await assert.rejects(live.undo("pub", back, () => {}), /no longer/);
 });

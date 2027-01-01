@@ -47,7 +47,16 @@ export type AutomationDetail = AutomationRow & AutomationVersion & {
   drainsUntil: string | null;
   /** Names of the forms, segments, plans and tags it uses, by id. */
   names: Names;
+  /** How many readers were inside when it was turned off, only on that answer. */
+  wasInside?: number;
+  /** Right after turning it off: the only way to undo that, for 30 seconds. */
+  undo?: UndoToken;
+  /** Right after turning it on: earlier readers are still being added. */
+  adding?: string;
 };
+export type UndoToken = { token: string; revision: number };
+/** How far adding readers is. */
+export type Operation = { done: boolean; failed: boolean; processed: number; total: number };
 export type AutomationList = {
   items: AutomationRow[];
   summary: { sent: number; sentChange: number; opened: number | null; openedChange: number | null; newsletterOpened: number | null; insideNow: number };
@@ -71,13 +80,22 @@ export type EmailVariant = "FULL" | "OPENING";
 export type EmailSource = { type: "SENT_EMAIL"; id: string; variant?: EmailVariant } | { type: "TEMPLATE"; id: string } | { type: "STARTER"; id: string };
 export type Preflight = {
   issues: WorkflowIssue[];
+  warnings: string[];
+  /** Why nothing can be turned on now, whatever is in the automation. */
+  blocked: string | null;
   emails: number;
+  /** Links that were opened and work, and links that nobody opened. */
   links: number;
-  affectedReaders: { future: number; last30Days: number };
+  uncheckedLinks: number;
+  /** `future` is a month. Null when it is not known. `notWelcomed` leaves out who got the older welcome email. */
+  affectedReaders: { future: number | null; last30Days: number | null; notWelcomed: number | null };
   welcomeEmailOn: boolean;
+  /** Older welcome emails that are still waiting to go out. */
+  welcomeEmailsWaiting: number;
   /** Names of other automations that start for the same new readers. */
   otherSignupAutomations: string[];
-  confirmationId: string;
+  /** Null as long as something has to be fixed. */
+  confirmationId: string | null;
 };
 export type ActivateInput = {
   expectedRevision: number;
@@ -162,10 +180,15 @@ export const restoreVersion = async (publicationId: string, automation: Automati
 export const copyAutomation = async (publicationId: string, row: Pick<AutomationRow, "id" | "revision">): Promise<{ id: string }> =>
   automationsConnected ? live.copy(publicationId, row) : demo.copy(publicationId, row.id);
 
-/** Not connected yet: POST /:id/preflight */
-export const preflight = (publicationId: string, id: string): Promise<Preflight> => sample(() => runs.preflight(publicationId, id));
-/** Not connected yet: POST /:id/activate */
-export const activate = (publicationId: string, id: string, input: ActivateInput) => sample(() => runs.activate(publicationId, id, input));
+/** POST /:id/preflight, and GET /catalog for the switches of the server. */
+export const preflight = async (publicationId: string, automation: Pick<AutomationDetail, "id" | "revision">): Promise<Preflight> =>
+  automationsConnected ? live.preflight(publicationId, automation) : runs.preflight(publicationId, automation.id);
+/** POST /:id/activate */
+export const activate = async (publicationId: string, automation: AutomationDetail, input: ActivateInput): Promise<AutomationDetail> =>
+  automationsConnected ? live.activate(publicationId, automation, input) : runs.activate(publicationId, automation.id, input);
+/** GET /:id/operations/:operationId */
+export const getOperation = async (publicationId: string, id: string, operationId: string): Promise<Operation> =>
+  automationsConnected ? live.operation(publicationId, id, operationId) : { done: true, failed: false, processed: 0, total: 0 };
 /** Not connected yet: POST /:id/tests */
 export const sendTest = (publicationId: string, id: string, input: { to: string[]; timing: "NOW" | "REAL_WAITS" }) =>
   sample(() => runs.sendTest(publicationId, id, input));
@@ -174,8 +197,14 @@ export const publishChanges = (publicationId: string, id: string, expectedRevisi
   sample(() => runs.publishChanges(publicationId, id, expectedRevision, readers));
 /** Not connected yet: POST /:id/undo */
 export const undoPublish = (publicationId: string, id: string) => sample(() => runs.undoPublish(publicationId, id));
-/** Not connected yet: POST /:id/turn-off */
-export const turnOff = (publicationId: string, id: string, readers: DrainMode) => sample(() => runs.turnOff(publicationId, id, readers));
+/** POST /:id/turn-off */
+export const turnOff = async (publicationId: string, automation: AutomationDetail, readers: DrainMode): Promise<AutomationDetail> =>
+  automationsConnected ? live.turnOff(publicationId, automation, readers) : runs.turnOff(publicationId, automation.id, readers);
+/** POST /:id/undo, after turning it off. `told` gets what came back and what did not. */
+export const undoTurnOff = async (publicationId: string, automation: AutomationDetail, told: (summary: string) => void): Promise<AutomationDetail> => {
+  if (!automationsConnected) throw notReady();
+  return live.undo(publicationId, automation, told);
+};
 /** Not connected yet: DELETE /:id, with a way back for 30 seconds. */
 export const deleteAutomation = (publicationId: string, id: string) => sample(() => demo.setDeleted(publicationId, id, true));
 /** Not connected yet: POST /:id/undo */
