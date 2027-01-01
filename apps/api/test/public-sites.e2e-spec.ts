@@ -89,6 +89,35 @@ describe('Public sites (e2e)', () => {
     expect(res.body.code).toBe('site_not_published');
   });
 
+  it('serves a published web post only after its website is published', async () => {
+    const { body: publication } = await as
+      .post('/v1/publications', { name: `${runId} Before launch` })
+      .expect(201);
+    const path = `/v1/publications/${publication.id}`;
+    const { body: website } = await as.post(`${path}/website`).expect(201);
+    const post = await as
+      .post(`${path}/posts`, {
+        title: 'Before website launch',
+        body: body('<p>Not live yet</p>'),
+      })
+      .expect(201);
+    await as
+      .post(`${path}/posts/${post.body.id}/publish`, {
+        version: post.body.version,
+        email: false,
+      })
+      .expect(200);
+    const postUrl = `/v1/public/sites/posts/${post.body.slug}?host=${publication.slug}.mailbudget.app`;
+    const hidden = await api().get(postUrl).expect(404);
+    expect(hidden.body.code).toBe('site_not_published');
+
+    await as
+      .post(`${path}/website/publish`, { revision: website.revision })
+      .expect(200);
+    const live = await api().get(postUrl).expect(200);
+    expect(live.body.title).toBe('Before website launch');
+  });
+
   it('serves the published website at <slug>.<root> and <slug>.localhost', async () => {
     const catalog = await as.get('/v1/templates?kind=website').expect(200);
     const cloudline = catalog.body.items.find(
