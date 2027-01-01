@@ -3,6 +3,15 @@ import {
   type CheckRule, type EmailWords, type WorkflowGraph, type WorkflowIssue, type WorkflowStep, type WorkflowTrigger,
 } from "./automation-workflow.ts";
 
+/** Why someone is not added by hand, after "3 readers: ". */
+const skipReasons: Record<string, string> = {
+  already_enrolled: "already inside, or inside before",
+  subscriber_not_active: "not subscribed",
+  do_not_send: "on your do-not-send list",
+  not_in_segment: "not in the segment this automation is for",
+};
+export const skipReason = (reason: string) => skipReasons[reason] ?? "cannot be added now";
+
 /** Names of forms, segments, plans and tags by id. */
 export type Names = Record<string, string>;
 

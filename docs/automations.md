@@ -1,6 +1,6 @@
 # Automations
 
-Emails that send themselves when a reader does something. The screens and the API are both built. Making, changing, testing, turning on, turning off, publishing changes, deleting and the results are connected. The readers inside are not connected yet, so the screens stay hidden from everyone.
+Emails that send themselves when a reader does something. The screens and the API are both built. Making, changing, testing, turning on, turning off, publishing changes, deleting, the results and the readers inside are connected. Choosing another form and the confirmation page for the form start are not connected yet, so the screens stay hidden from everyone.
 
 ## Turning the screens on
 
@@ -43,9 +43,8 @@ The screens are in `apps/web/src/components/dashboard`, in the files that start 
 | "Try it on me" test emails and their progress | |
 | Steps: add, change, remove, undo a removal | |
 | Choices of forms, segments, plans, tags and links | |
-| Emails: open, change, copy a sent or ready-made one | Readers inside, adding readers |
-| Results, "needs attention" | |
-| | The confirmation page for the form start |
+| Emails: open, change, copy a sent or ready-made one | Choosing another form after we turned it off |
+| Results, "needs attention", readers inside, adding readers | The confirmation page for the form start |
 
 To connect the next one: write its call in `automation-live.ts`, use it in `automations-api.ts` instead of `sample(…)`, and take away the `automationsConnected` check that switches it off on the screen.
 
@@ -97,6 +96,16 @@ To connect the next one: write its call in `automation-live.ts`, use it in `auto
 - With a check in the steps, readers can finish without every email. The total then says "Got to the end".
 - Removed emails stay at the end of the table. The tip about the least opened email comes from `weakestStep`.
 - `attention.items` has ready sentences, also for an automation that turned itself off. They are above the tabs, and the list says "Needs your attention".
+
+## Readers inside
+
+- The list loads a hundred readers at a time with the cursor. "Show more" and every reload start from the first page again, because readers move on and leave in between.
+- A reader has their own `revision`, which goes up by itself. After a conflict the list loads again and the person can try once more.
+- The subject is the one that reader gets, with its placeholders. A check, a tag, or an email that goes out now shows the API's `waitingMessage`. The time is in the API's `timeZone`.
+- "Send the next one now" shows only when `allowedActions` has `SEND_NEXT`.
+- Who was taken out cannot be added by hand again. The window says so first.
+- Adding readers needs a preview, which says who is skipped and why (`skipReason`). When something changed since then (`needsNewPreview`), the numbers load again and the person adds them once more. The progress is shown above the list until all of them are in. Leaving the tab does not stop it, but the progress is not shown again.
+- Nobody can be added by hand when a failed payment starts the automation. This looks at the start that is live, not at the one that is being changed.
 
 ## Where the API and the screens differ
 

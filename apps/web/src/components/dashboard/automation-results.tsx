@@ -21,10 +21,8 @@ export function Results({ automation, changeEmail }: { automation: AutomationDet
   const load = useCallback(() => (revision ? getResults(publication.id, id) : Promise.reject()), [publication.id, id, revision]);
   const { data, error, refresh } = useLoad(load);
   // What readers get, which is not always what is being changed.
-  const { graph, emails } = (automation.state === "ON" && automation.live) || automation;
+  const { emails } = (automation.state === "ON" && automation.live) || automation;
   const on = automation.state === "ON";
-  // The API does not send the start that readers have now, only the one that is being changed.
-  const starts = automation.live || !automation.hasUnpublishedChanges ? triggerDoes(graph.trigger, automation.names) : "comes in";
 
   if (error) return <Panel className={css.padded}><SegmentProblem error={error} retry={refresh} /></Panel>;
   if (data === undefined) return <Panel className={css.padded}><p role="status">Loading your results…</p></Panel>;
@@ -33,7 +31,7 @@ export function Results({ automation, changeEmail }: { automation: AutomationDet
       <Panel className={css.waiting}>
         <AutomationIcon name="bolt" size={22} />
         <h2>{on ? "It is on and waiting" : "No results yet"}</h2>
-        <p>{on ? `Results show up here after the first person ${starts}.`
+        <p>{on ? `Results show up here after the first person ${triggerDoes(automation.trigger, automation.names)}.`
           : "It was turned off before anyone came in."}</p>
       </Panel>
     );

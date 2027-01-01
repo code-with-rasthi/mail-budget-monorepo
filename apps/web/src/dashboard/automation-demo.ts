@@ -30,6 +30,8 @@ export type DemoAutomation = AutomationVersion & {
   openRate: number | null;
   results: Record<string, { got: number; opened: number | null; clicked: number | null }>;
   addedSegments: string[];
+  /** Who was taken out cannot be added again. */
+  takenOut?: string[];
   deleted?: boolean;
 };
 /** What the sample label lets you try out. */

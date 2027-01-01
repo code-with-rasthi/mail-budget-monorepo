@@ -2,17 +2,18 @@
 import { api, ApiError } from "../lib/api.ts";
 import type { NewsletterDesign } from "../content/model.ts";
 import { createEmailDesign, readyEmails } from "./automation-emails.ts";
+import { listSubscribers } from "./subscribers-api.ts";
 import {
-  toApiGraph, toDetail, toEmail, toList, toOperation, toOption, toPreflight, toResults, toSentEmail, toTest, toUnavailable, undoWords, usedOptions, whyPaused, withNewestEmails, withSavedEmail,
-  type ApiAutomation, type ApiAutomationList, type ApiAutomationRow, type ApiCatalog, type ApiCopiedEmail, type ApiEmail,
-  type ApiOperation, type ApiOptions, type ApiPreflight, type ApiResults, type ApiSentEmail, type ApiTest, type ApiUndo, type Page,
+  toAddPreview, toApiGraph, toDetail, toEmail, toList, toOperation, toOption, toPreflight, toReader, toResults, toSentEmail, toTest, toUnavailable, undoWords, usedOptions, whyPaused, withNewestEmails, withSavedEmail,
+  type ApiAddPreview, type ApiAutomation, type ApiAutomationList, type ApiAutomationRow, type ApiCatalog, type ApiCopiedEmail, type ApiEmail,
+  type ApiOperation, type ApiOptions, type ApiPreflight, type ApiReader, type ApiResults, type ApiSentEmail, type ApiTest, type ApiUndo, type Page,
 } from "./automation-mapping.ts";
 import { command } from "./automation-requests.ts";
 import { findStarter, startChoices, type StarterKey } from "./automation-starters.ts";
 import { blankGraph, emailSteps, type EmailWords, type WorkflowGraph, type WorkflowIssue, type WorkflowTrigger } from "./automation-workflow.ts";
 import type { Names } from "./automation-words.ts";
 import type {
-  ActivateInput, AutomationDetail, AutomationEmail, AutomationOption, AutomationRow, AutomationVersion, DrainMode, EmailSource, OptionKind, PublishInput, TestInput, UndoToken,
+  ActivateInput, AddPreview, AddReaders, AutomationDetail, AutomationEmail, AutomationOption, AutomationReader, AutomationRow, AutomationVersion, DrainMode, EmailSource, OptionKind, PublishInput, TestInput, UndoToken,
 } from "./automations-api";
 
 const base = (publicationId: string) => `/publications/${encodeURIComponent(publicationId)}/automations`;
@@ -20,7 +21,7 @@ const one = (publicationId: string, id: string) => `${base(publicationId)}/${enc
 const emailPath = (publicationId: string, id: string, stepId: string) => `${one(publicationId, id)}/emails/${encodeURIComponent(stepId)}`;
 
 /** Every page of a list, up to `most` pages. */
-async function pages<T, P extends Page<T>>(path: string, most = 20): Promise<{ first: P; items: T[] }> {
+async function pages<T, P extends Page<T>>(path: string, most = 20): Promise<{ first: P; items: T[]; more: boolean }> {
   const load = (cursor?: string) => api<P>(path + (path.includes("?") ? "&" : "?") + "limit=100" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
   const first = await load();
   const items = [...first.items];
@@ -30,7 +31,7 @@ async function pages<T, P extends Page<T>>(path: string, most = 20): Promise<{ f
     items.push(...next.items);
     cursor = next.nextCursor;
   }
-  return { first, items };
+  return { first, items, more: !!cursor };
 }
 
 export async function list(publicationId: string) {
@@ -176,3 +177,28 @@ export async function undoOpen(publicationId: string, automation: AutomationDeta
 }
 
 export const results = async (publicationId: string, id: string) => toResults(await api<ApiResults>(one(publicationId, id) + "/results"));
+
+const readersPath = (publicationId: string, id: string) => one(publicationId, id) + "/readers";
+/** Always from the first page, because readers move on and leave between two looks at the list. */
+export async function readers(publicationId: string, id: string, search: string, most: number) {
+  const { items, more } = await pages<ApiReader, Page<ApiReader>>(readersPath(publicationId, id) + (search && "?search=" + encodeURIComponent(search)), most);
+  return { items: items.map(toReader), more };
+}
+export async function sendNext(publicationId: string, id: string, { id: readerId, revision, next }: AutomationReader) {
+  await command(`${readersPath(publicationId, id)}/${encodeURIComponent(readerId)}/send-next`, { expectedEnrollmentRevision: revision, expectedStepId: next?.stepId });
+  return next?.subject ? `“${next.subject}”` : "The next email";
+}
+export const takeOut = async (publicationId: string, id: string, { id: readerId, revision }: AutomationReader) =>
+  (await command<{ emailBeingSent: boolean }>(`${readersPath(publicationId, id)}/${encodeURIComponent(readerId)}`, undefined, undefined,
+    { method: "DELETE", headers: { "If-Match": `"${revision}"` } })).emailBeingSent;
+export const searchReaders = async (publicationId: string, query: string) =>
+  query ? (await listSubscribers(publicationId, { limit: 20, offset: 0, query })).items.map(({ id, name, email }) => ({ id, name: name || email, email })) : [];
+export const previewAdd = async (publicationId: string, id: string, choice: AddReaders) =>
+  toAddPreview(await api<ApiAddPreview>(readersPath(publicationId, id) + "/preview", {
+    method: "POST", body: "readerId" in choice ? { subscriberId: choice.readerId } : { segmentId: choice.segmentId },
+  }));
+export const addReaders = async (publicationId: string, id: string, selection: NonNullable<AddPreview["selection"]>) =>
+  (await command<{ operationId: string }>(readersPath(publicationId, id), { expectedRevision: selection.revision, selectionId: selection.id })).operationId;
+/** The chosen readers, or the automation, changed after the numbers were shown. */
+export const needsNewPreview = (problem: unknown) =>
+  problem instanceof ApiError && ["preflight_stale", "selection_not_found", "version_conflict"].includes(problem.code);

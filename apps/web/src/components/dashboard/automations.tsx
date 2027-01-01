@@ -153,7 +153,7 @@ function Row({ row, copy, remove, turn }: { row: AutomationRow; copy: () => void
         <ActionPopover label={"More for " + row.name} triggerContent={<Icon name="more" size={17} />}>
           <Link href={automationPath(row.id)}><Icon name="edit" size={16} /> Change steps</Link>
           {!draft && <Link href={automationPath(row.id, "results")}><Icon name="openRate" size={16} /> See results</Link>}
-          {!draft && !automationsConnected && <Link href={automationPath(row.id, "readers")}><Icon name="users" size={16} /> See readers inside</Link>}
+          {!draft && <Link href={automationPath(row.id, "readers")}><Icon name="users" size={16} /> See readers inside</Link>}
           <button type="button" onClick={copy}><Icon name="copy" size={16} /> Make a copy</button>
           <hr />
           <button type="button" className={table.deleteMenuItem} onClick={remove}><Icon name="trash" size={16} /> Delete</button>

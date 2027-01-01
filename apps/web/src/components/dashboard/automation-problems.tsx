@@ -57,7 +57,7 @@ export function Problems({ graph, before, issues, open }: { graph: WorkflowGraph
 }
 
 /** What stops readers, or why it turned itself off. The words come from the API. */
-export function Attention({ items }: { items: AttentionItem[] }) {
+export function Attention({ items, seeReaders }: { items: AttentionItem[]; seeReaders?: () => void }) {
   const off = items.some(({ kind }) => kind === "OFF");
   return (
     <section className={css.banner} data-tone={off ? "red" : "yellow"}>
@@ -72,6 +72,7 @@ export function Attention({ items }: { items: AttentionItem[] }) {
           ))}
         </ul>
       </div>
+      {seeReaders && items.some(({ kind }) => kind === "HOLD") && <Button onClick={seeReaders}>See readers inside</Button>}
     </section>
   );
 }

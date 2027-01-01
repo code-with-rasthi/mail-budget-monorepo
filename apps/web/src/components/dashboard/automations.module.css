@@ -225,6 +225,7 @@
 .listPanel td .nameCell small { margin: 0 0 2px; color: var(--dashboard-muted); }
 .listPanel td .nameCell .problemText { color: var(--dashboard-danger); }
 .why { display: block; margin-top: 2px; color: var(--dashboard-muted); font-size: 12px; }
+.listPanel td.wraps { min-width: 170px; white-space: normal; }
 .bar { display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; }
 .bar > span { width: clamp(40px, 7vw, 90px); height: 6px; overflow: hidden; border-radius: 9px; background: var(--dashboard-line); }
 .bar i { display: block; height: 100%; border-radius: inherit; background: var(--dashboard-accent); }
@@ -235,6 +236,7 @@
 
 .readersHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .more { display: flex; align-items: center; justify-content: center; gap: 6px; padding-top: 10px; color: var(--dashboard-muted); font-size: 13px; }
+.search { width: min(280px, 100%); padding: 9px 12px; border: 1px solid var(--dashboard-line); border-radius: 9px; background: none; font: inherit; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 9px 18px; margin: 0; }
 .facts dt { color: var(--dashboard-muted); }
 .facts dd { margin: 0; }
