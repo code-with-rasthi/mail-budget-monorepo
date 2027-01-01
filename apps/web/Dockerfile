@@ -21,7 +21,10 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
 FROM deps AS build
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000
 ARG NEXT_PUBLIC_SITE_DOMAIN=mailbudget.app
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL NEXT_PUBLIC_SITE_DOMAIN=$NEXT_PUBLIC_SITE_DOMAIN
+# Empty hides the Automations screens, "api" shows them (docs/automations.md).
+ARG NEXT_PUBLIC_AUTOMATIONS=
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL NEXT_PUBLIC_SITE_DOMAIN=$NEXT_PUBLIC_SITE_DOMAIN \
+    NEXT_PUBLIC_AUTOMATIONS=$NEXT_PUBLIC_AUTOMATIONS
 COPY apps/web apps/web
 RUN pnpm --filter @mail-budget/web run build
 

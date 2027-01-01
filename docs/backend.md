@@ -1134,7 +1134,7 @@ Example `GET /v1/publications/:publicationId/automations/:automationId/results` 
 
 ### Rollout
 
-Everything is off until an operator turns it on. The switches and the confirmation address are environment variables of the API, off by default; the infrastructure code doesn't set them yet, so the lead has to add them to the app task. Changing one needs a restart of the API.
+Everything is off until an operator turns it on. The switches and the confirmation address are environment variables of the API, off by default; on AWS they are settings in `infra/cdk.json` (see [infra/README.md](../infra/README.md#automations)). Changing one needs a restart of the API, which on AWS is a deploy.
 
 **Order**
 
@@ -1172,7 +1172,7 @@ Everything is off until an operator turns it on. The switches and the confirmati
 
 | Subject | What to decide or do |
 | --- | --- |
-| Settings | Add the switches to the app task. Set alerts on the diagnostics line: oldest due age, unknown sends, failures, holds. Every server writes the line. |
+| Settings | Set alerts on the diagnostics line: oldest due age, unknown sends, failures, holds. Every server writes the line. |
 | Real SES | Try the message tags `automation_delivery` and `automation_form_proof`, and `isBotEvent`, with real events. Turn on message insights to look into unknown sends. |
 | Tracking off | SES adds its pixel and links even then; the API ignores the results. Leaving them out needs another permission in AWS. |
 | SES outage | A 5xx answer makes emails `UNKNOWN` and ends those runs, so turn dispatch off early. Newsletters and the welcome email still send again after a 5xx, and can arrive twice. |

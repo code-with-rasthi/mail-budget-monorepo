@@ -43,10 +43,10 @@ Everything the API has a route for:
 
 ## Before launch
 
-1. Follow "Rollout" in [backend.md](backend.md). The switches are variables of the API, off by default, and changing one needs a restart. The infrastructure code does not set them yet.
+1. Follow "Rollout" in [backend.md](backend.md). The switches are variables of the API, off by default, and changing one needs a restart. On AWS they are settings in `infra/cdk.json`, listed in [infra/README.md](../infra/README.md#automations).
 2. Set `AUTOMATIONS_ADMISSION_ENABLED` and `AUTOMATIONS_DISPATCH_ENABLED` to `true` together. Until then the window says that turning on is not possible.
-3. Build the web app with `NEXT_PUBLIC_AUTOMATIONS=api`.
-4. For automations that start with a form, set `AUTOMATIONS_FORM_CONFIRMATION_URL` to `https://<the app's address>/automations/confirm`, without a `#`. Open that address once: without a link it says "This link doesn't work". Then set `AUTOMATIONS_FORM_CONFIRMATION_ENABLED` to `true`. Without both, the form start cannot be picked.
+3. Build the web app with `NEXT_PUBLIC_AUTOMATIONS=api`. On AWS that is `automationsScreensEnabled`.
+4. For automations that start with a form, set `AUTOMATIONS_FORM_CONFIRMATION_URL` to `https://<the app's address>/automations/confirm`, without a `#` (the AWS code already does). Open that address once: without a link it says "This link doesn't work". Then set `AUTOMATIONS_FORM_CONFIRMATION_ENABLED` to `true`. Without both, the form start cannot be picked.
 
 When the app moves to another address, change `AUTOMATIONS_FORM_CONFIRMATION_URL` too. `WEB_ORIGIN` of the API has to allow that address.
 
