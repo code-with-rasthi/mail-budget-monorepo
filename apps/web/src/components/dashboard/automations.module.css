@@ -190,7 +190,7 @@
 .saved { display: inline-flex; align-items: center; gap: 4px; color: var(--dashboard-muted); font-size: 13px; }
 
 .sampleTag { padding: 3px 8px; border: 1px dashed #d8d8df; border-radius: 6px; color: var(--dashboard-muted); font-size: 12px; }
-.headerActions { display: flex; flex-wrap: wrap; gap: 9px; margin-inline-start: auto; }
+.headerActions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-inline-start: auto; }
 .banner { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; padding: 14px 16px; border-radius: 12px; background: var(--dashboard-canvas); }
 .banner[data-tone="yellow"] { background: var(--dashboard-warning-soft); }
 .banner[data-tone="red"] { background: var(--dashboard-danger-soft); }

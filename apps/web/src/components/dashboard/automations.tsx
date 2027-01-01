@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { openSamples } from "@/dashboard/automation-demo";
+import { automationsConnected } from "@/dashboard/automation-source";
 import { plural } from "@/dashboard/automation-workflow";
 import { triggerIcon } from "@/dashboard/automation-starters";
 import {
@@ -29,7 +30,7 @@ export function AutomationsScreen() {
   const { publication } = useDashboard();
   const publicationId = publication.id;
   const load = useCallback(() => {
-    openSamples(publicationId, publication.name);
+    if (!automationsConnected) openSamples(publicationId, publication.name);
     return listAutomations(publicationId);
   }, [publicationId, publication.name]);
   const { data, error, refresh } = useLoad(load);
@@ -42,9 +43,13 @@ export function AutomationsScreen() {
   const turnOn = (row: AutomationRow) => (row.offReason ? router.push(automationPath(row.id, "results")) : setTurningOn(row));
 
   const run = (action: () => Promise<void>) =>
-    void action().then(refresh, (problem) => show({ title: "That did not work", detail: errorMessage(problem), tone: "error" }));
+    void action().then(refresh, (problem) => {
+      show({ title: "That did not work", detail: errorMessage(problem), tone: "error" });
+      // The list may be older than what is saved.
+      refresh();
+    });
   const copy = (row: AutomationRow) => run(async () => {
-    await copyAutomation(publicationId, row.id);
+    await copyAutomation(publicationId, row);
     show({ title: "Copy made", detail: "It stays off until you turn it on." });
   });
   const remove = (row: AutomationRow) => run(async () => {
@@ -57,7 +62,9 @@ export function AutomationsScreen() {
 
   return (
     <div className={css.page}>
-      <SampleBar publicationId={publicationId} changed={refresh} />
+      {automationsConnected
+        ? <AutomationNote>You can make and change automations here. Turning them on or off, test emails, results and deleting are not ready yet.</AutomationNote>
+        : <SampleBar publicationId={publicationId} changed={refresh} />}
       {error ? <Panel className={css.padded}><SegmentProblem error={error} retry={refresh} /></Panel>
         : !data ? <AutomationsLoading />
         : !data.items.length ? <NoAutomations />
@@ -69,7 +76,7 @@ export function AutomationsScreen() {
             <Totals summary={data.summary} />
             <Panel className={`${table.recordsPanel} ${css.listPanel}`}>
               <h2>Your automations</h2>
-              <p className={css.quiet}>Use the switch to turn one on or off.</p>
+              {!automationsConnected && <p className={css.quiet}>Use the switch to turn one on or off.</p>}
               <div className={table.tableWrap}>
                 <table className={s.table}>
                   <thead>
@@ -114,7 +121,7 @@ function Row({ row, copy, remove, turn }: { row: AutomationRow; copy: () => void
   return (
     <tr>
       <td>
-        <Link className={css.nameCell} href={automationPath(row.id, draft ? "steps" : "results")}>
+        <Link className={css.nameCell} href={automationPath(row.id, draft || automationsConnected ? "steps" : "results")}>
           <AutomationIcon name={triggerIcon(row.trigger.type)} />
           <span>
             <strong>{row.name}</strong>
@@ -129,7 +136,7 @@ function Row({ row, copy, remove, turn }: { row: AutomationRow; copy: () => void
       <td data-label="On or off">
         {draft ? <Badge status="Draft">Not finished</Badge> : (
           <span className={css.switchCell}>
-            <SettingsSwitch checked={row.state === "ON"} aria-label={`${row.name} is ${row.state === "ON" ? "on" : "off"}`}
+            <SettingsSwitch checked={row.state === "ON"} aria-label={`${row.name} is ${row.state === "ON" ? "on" : "off"}`} disabled={automationsConnected}
               onChange={turn} />
             {row.state === "ON" ? "On" : "Off"}
           </span>
@@ -138,11 +145,11 @@ function Row({ row, copy, remove, turn }: { row: AutomationRow; copy: () => void
       <td className={css.menuCell}>
         <ActionPopover label={"More for " + row.name} triggerContent={<Icon name="more" size={17} />}>
           <Link href={automationPath(row.id)}><Icon name="edit" size={16} /> Change steps</Link>
-          {!draft && <Link href={automationPath(row.id, "results")}><Icon name="openRate" size={16} /> See results</Link>}
-          {!draft && <Link href={automationPath(row.id, "readers")}><Icon name="users" size={16} /> See readers inside</Link>}
+          {!draft && !automationsConnected && <Link href={automationPath(row.id, "results")}><Icon name="openRate" size={16} /> See results</Link>}
+          {!draft && !automationsConnected && <Link href={automationPath(row.id, "readers")}><Icon name="users" size={16} /> See readers inside</Link>}
           <button type="button" onClick={copy}><Icon name="copy" size={16} /> Make a copy</button>
-          <hr />
-          <button type="button" className={table.deleteMenuItem} onClick={remove}><Icon name="trash" size={16} /> Delete</button>
+          {!automationsConnected && <hr />}
+          {!automationsConnected && <button type="button" className={table.deleteMenuItem} onClick={remove}><Icon name="trash" size={16} /> Delete</button>}
         </ActionPopover>
       </td>
     </tr>
@@ -161,7 +168,7 @@ function Totals({ summary }: { summary: AutomationList["summary"] }) {
       <Panel className={css.total}>
         <p>Opened</p>
         <strong>{rate(summary.opened)} {!!summary.openedChange && <em>{signed(summary.openedChange)} pts</em>}</strong>
-        <small>Your normal newsletters get {rate(summary.newsletterOpened)}</small>
+        <small>{summary.newsletterOpened === null ? "No numbers from your newsletters yet" : `Your normal newsletters get ${rate(summary.newsletterOpened)}`}</small>
       </Panel>
       <Panel className={css.total}>
         <p>Readers inside right now</p>

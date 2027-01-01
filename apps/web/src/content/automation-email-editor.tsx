@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { EditorLoading } from "@/components/editor/editor-loading";
 import shell from "@/components/editor/editor-shell.module.css";
 import { openSamples } from "@/dashboard/automation-demo";
+import { automationsConnected } from "@/dashboard/automation-source";
 import { emailName, emailSteps } from "@/dashboard/automation-workflow";
 import { emailTiming } from "@/dashboard/automation-words";
 import { getAutomation, saveEmail, type AutomationDetail } from "@/dashboard/automations-api";
@@ -27,7 +28,7 @@ export function AutomationEmailEditor({ publicationId, automationId, stepId }: {
     let active = true;
     api<ApiPublication>("/publications/" + publicationId)
       .then(async (publication) => {
-        openSamples(publicationId, publication.name);
+        if (!automationsConnected) openSamples(publicationId, publication.name);
         const automation = await getAutomation(publicationId, automationId);
         if (active) setLoaded({ publication, automation });
       })
@@ -50,7 +51,7 @@ export function AutomationEmailEditor({ publicationId, automationId, stepId }: {
   const href = stepsHref(automationId, stepId);
 
   async function save(design: NewsletterDesign) {
-    await saveEmail(publicationId, automationId, stepId, automation.revision, { design });
+    await saveEmail(publicationId, automation, stepId, { design });
     router.push(href);
   }
   return (

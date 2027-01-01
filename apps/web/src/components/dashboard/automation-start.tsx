@@ -2,15 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { starters, startChoices, startGroups, triggerIcon, type Starter, type StarterKey } from "@/dashboard/automation-starters";
 import { orderedSteps, waitLength, type TriggerType } from "@/dashboard/automation-workflow";
 import { journeyLength, triggerText } from "@/dashboard/automation-words";
-import { createAutomation } from "@/dashboard/automations-api";
+import { createAutomation, listUnavailable } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import { AutomationIcon, automationPath, automationsPath, newAutomationPath } from "./automation-shared";
 import { Icon } from "./icon";
-import { errorMessage, SegmentProblem } from "./segment-shared";
+import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
 import { Button } from "./ui";
 import css from "./automations.module.css";
 import s from "./dashboard.module.css";
@@ -37,6 +37,12 @@ function useCreate() {
   return { busy, error, create };
 }
 
+/** Why some goals and starts cannot be picked now. The API knows again when one is made. */
+function useUnavailable() {
+  const { publication } = useDashboard();
+  return useLoad(useCallback(() => listUnavailable(publication.id), [publication.id])).data;
+}
+
 export function NewAutomationScreen({ scratch }: { scratch: boolean }) {
   return <div className={css.page}>{scratch ? <PickStart /> : <PickGoal />}</div>;
 }
@@ -59,12 +65,13 @@ function PickGoal() {
 /** The six ready-made goals and the way to start without one. */
 export function Goals() {
   const { busy, error, create } = useCreate();
+  const unavailable = useUnavailable()?.goals;
   return (
     <>
       <SegmentProblem error={error} />
       <div className={css.goals}>
         {starters.map((starter) => (
-          <GoalCard key={starter.key} starter={starter} busy={busy === starter.key} disabled={!!busy}
+          <GoalCard key={starter.key} starter={starter} busy={busy === starter.key} disabled={!!busy} unavailable={unavailable?.[starter.key]}
             pick={(starterKey) => void create(starterKey, { starterKey })} />
         ))}
       </div>
@@ -77,10 +84,10 @@ export function Goals() {
   );
 }
 
-function GoalCard({ starter, busy, disabled, pick }: { starter: Starter; busy: boolean; disabled: boolean; pick: (key: StarterKey) => void }) {
+function GoalCard({ starter, busy, disabled, unavailable, pick }: { starter: Starter; busy: boolean; disabled: boolean; unavailable?: string; pick: (key: StarterKey) => void }) {
   const first = starter.key === "welcome-new-readers";
   return (
-    <button type="button" className={css.goal} data-first={first} disabled={disabled} onClick={() => pick(starter.key)}>
+    <button type="button" className={css.goal} data-first={first} disabled={disabled || !!unavailable} onClick={() => pick(starter.key)}>
       <span className={css.goalTop}>
         <AutomationIcon name={starter.icon} />
         {first && <span className={css.goalBadge}>Good first pick</span>}
@@ -88,7 +95,7 @@ function GoalCard({ starter, busy, disabled, pick }: { starter: Starter; busy: b
       <strong>{starter.name}</strong>
       <span className={css.quiet}>{starter.when}</span>
       <StepChain starter={starter} />
-      <span className={css.goalLength} role={busy ? "status" : undefined}>{busy ? "Getting your steps ready…" : journeyLength(starter.graph)}</span>
+      <span className={css.goalLength} role={busy ? "status" : undefined}>{busy ? "Getting your steps ready…" : unavailable ?? journeyLength(starter.graph)}</span>
     </button>
   );
 }
@@ -110,6 +117,7 @@ function StepChain({ starter: { graph } }: { starter: Starter }) {
 
 function PickStart() {
   const { busy, error, create } = useCreate();
+  const unavailable = useUnavailable()?.triggers;
   const [type, setType] = useState<TriggerType>("SIGNUP");
   const picked = startChoices.find((choice) => choice.type === type)!;
   return (
@@ -126,9 +134,9 @@ function PickStart() {
             <legend>{group.title}</legend>
             {group.choices.map((choice) => (
               <label key={choice.type} className={css.startChoice}>
-                <input className={css.hidden} type="radio" name="start" checked={type === choice.type} onChange={() => setType(choice.type)} />
+                <input className={css.hidden} type="radio" name="start" checked={type === choice.type} disabled={!!unavailable?.[choice.type]} onChange={() => setType(choice.type)} />
                 <AutomationIcon name={choice.icon} tone={type === choice.type ? "orange" : "grey"} />
-                <span><strong>{choice.label}</strong><small>{choice.detail}</small></span>
+                <span><strong>{choice.label}</strong><small>{unavailable?.[choice.type] ?? choice.detail}</small></span>
               </label>
             ))}
           </fieldset>

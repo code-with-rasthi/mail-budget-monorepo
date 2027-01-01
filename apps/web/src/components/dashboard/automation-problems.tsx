@@ -91,7 +91,7 @@ export function PickFormDialog({ change, close, done, problems }: {
     setBusy(true);
     try {
       const saved = await change((current) =>
-        saveDraft(publication.id, current.id, current.revision, { ...current.graph, trigger: { type: "FORM_SUBMITTED", formId } }), true);
+        saveDraft(publication.id, current, { ...current.graph, trigger: { type: "FORM_SUBMITTED", formId } }), true);
       const { issues, confirmationId } = await preflight(publication.id, saved.id);
       if (issues.length) return problems(issues);
       done(await change((current) => activate(publication.id, current.id, {
