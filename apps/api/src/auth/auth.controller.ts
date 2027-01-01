@@ -29,9 +29,9 @@ import {
   clearOAuthCookie,
   clearSessionCookies,
   oauthCookieName,
+  oauthCookiePrefix,
   readOAuthCookie,
-  REFRESH_COOKIE,
-  OAUTH_COOKIE,
+  refreshCookieName,
   safeRedirectPath,
   setOAuthCookie,
   setSessionCookies,
@@ -159,7 +159,9 @@ export class AuthController {
     const name = this.requireProvider(provider);
     const state = typeof query.state === 'string' ? query.state : '';
     const tx = state
-      ? readOAuthCookie(req.cookies?.[oauthCookieName(state)])
+      ? readOAuthCookie(
+          req.cookies?.[oauthCookieName(state, this.secureCookies)],
+        )
       : null;
     if (state) clearOAuthCookie(res, state, this.secureCookies);
 
@@ -167,8 +169,9 @@ export class AuthController {
       return this.failed(res, 'access_denied');
     if (!tx || tx.provider !== name || state !== tx.state) {
       // No secrets here; this says which of the usual causes it was.
+      const oauthPrefix = `${oauthCookiePrefix(this.secureCookies)}_`;
       const started = Object.keys(req.cookies ?? {}).filter((k) =>
-        k.startsWith(`${OAUTH_COOKIE}_`),
+        k.startsWith(oauthPrefix),
       ).length;
       this.logger.warn(
         `${name} callback rejected (invalid_state): ${
@@ -214,7 +217,9 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+    const token = req.cookies?.[refreshCookieName(this.secureCookies)] as
+      | string
+      | undefined;
     if (!token) throw new UnauthorizedException('Not signed in');
     // On failure the cookies stay: another request may have just renewed them, and
     // clearing them here would sign the person out. A dead cookie does no harm.
@@ -231,7 +236,9 @@ export class AuthController {
   @Post('logout')
   @HttpCode(204)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+    const token = req.cookies?.[refreshCookieName(this.secureCookies)] as
+      | string
+      | undefined;
     if (token) await this.auth.revokeByRefreshToken(token);
     clearSessionCookies(res, this.secureCookies);
   }

@@ -5,17 +5,58 @@ import {
   REFRESH_TOKEN_TTL_MS,
 } from './token.service.js';
 
-export const ACCESS_COOKIE = 'mb_access';
-export const REFRESH_COOKIE = 'mb_refresh';
-export const OAUTH_COOKIE = 'mb_oauth';
+const LEGACY_ACCESS_COOKIE = 'mb_access';
+const LEGACY_REFRESH_COOKIE = 'mb_refresh';
+const LEGACY_OAUTH_COOKIE = 'mb_oauth';
+
+const HOST_PREFIX = '__Host-';
+const LEGACY_AUTH_PATH = '/v1/auth';
+const PRODUCTION_COOKIES = process.env.NODE_ENV === 'production';
+
+/**
+ * In production (HTTPS), staff cookies use the __Host- prefix so sibling
+ * subdomains (published writer sites) can't plant parent-domain cookies
+ * (cookie tossing). Browsers require __Host- cookies to have Secure, Path=/,
+ * and no Domain attribute. Plain-HTTP dev keeps the unprefixed names.
+ */
+export function accessCookieName(secure: boolean): string {
+  return secure
+    ? `${HOST_PREFIX}${LEGACY_ACCESS_COOKIE}`
+    : LEGACY_ACCESS_COOKIE;
+}
+
+export function refreshCookieName(secure: boolean): string {
+  return secure
+    ? `${HOST_PREFIX}${LEGACY_REFRESH_COOKIE}`
+    : LEGACY_REFRESH_COOKIE;
+}
+
+export function oauthCookiePrefix(secure: boolean): string {
+  return secure
+    ? `${HOST_PREFIX}${LEGACY_OAUTH_COOKIE}`
+    : LEGACY_OAUTH_COOKIE;
+}
+
+export const ACCESS_COOKIE = accessCookieName(PRODUCTION_COOKIES);
+export const REFRESH_COOKIE = refreshCookieName(PRODUCTION_COOKIES);
+export const OAUTH_COOKIE = oauthCookiePrefix(PRODUCTION_COOKIES);
 
 /**
  * HttpOnly so page scripts can't read them; SameSite=Lax so they ride along on
- * the redirect back from Google but not on cross-site POSTs. The refresh
- * cookie is only sent to /auth, so ordinary API calls never carry it.
+ * the redirect back from Google but not on cross-site POSTs. In production the
+ * __Host- prefix requires Path=/ on every cookie; locally over HTTP the refresh
+ * and OAuth cookies stay scoped to /v1/auth.
  */
 function base(secure: boolean): CookieOptions {
   return { httpOnly: true, secure, sameSite: 'lax' };
+}
+
+function clearLegacySessionCookies(res: Response) {
+  res.clearCookie(LEGACY_ACCESS_COOKIE, { ...base(true), path: '/' });
+  res.clearCookie(LEGACY_REFRESH_COOKIE, {
+    ...base(true),
+    path: LEGACY_AUTH_PATH,
+  });
 }
 
 export function setSessionCookies(
@@ -23,21 +64,26 @@ export function setSessionCookies(
   tokens: IssuedTokens,
   secure: boolean,
 ) {
-  res.cookie(ACCESS_COOKIE, tokens.accessToken, {
+  res.cookie(accessCookieName(secure), tokens.accessToken, {
     ...base(secure),
     path: '/',
     maxAge: ACCESS_TOKEN_TTL_SECONDS * 1000,
   });
-  res.cookie(REFRESH_COOKIE, tokens.refreshToken, {
+  res.cookie(refreshCookieName(secure), tokens.refreshToken, {
     ...base(secure),
-    path: '/v1/auth',
+    path: secure ? '/' : LEGACY_AUTH_PATH,
     maxAge: REFRESH_TOKEN_TTL_MS,
   });
+  if (secure) clearLegacySessionCookies(res);
 }
 
 export function clearSessionCookies(res: Response, secure: boolean) {
-  res.clearCookie(ACCESS_COOKIE, { ...base(secure), path: '/' });
-  res.clearCookie(REFRESH_COOKIE, { ...base(secure), path: '/v1/auth' });
+  res.clearCookie(accessCookieName(secure), { ...base(secure), path: '/' });
+  res.clearCookie(refreshCookieName(secure), {
+    ...base(secure),
+    path: secure ? '/' : LEGACY_AUTH_PATH,
+  });
+  if (secure) clearLegacySessionCookies(res);
 }
 
 /** Short-lived cookie that carries OAuth state and the PKCE verifier across the provider redirect. */
@@ -53,8 +99,8 @@ export interface OAuthTransaction {
  * sign-in (another tab, a retry) then doesn't overwrite the first one, which
  * would make finishing the first fail with invalid_state.
  */
-export function oauthCookieName(state: string): string {
-  return `${OAUTH_COOKIE}_${state.slice(0, 16)}`;
+export function oauthCookieName(state: string, secure: boolean): string {
+  return `${oauthCookiePrefix(secure)}_${state.slice(0, 16)}`;
 }
 
 export function setOAuthCookie(
@@ -62,9 +108,9 @@ export function setOAuthCookie(
   tx: OAuthTransaction,
   secure: boolean,
 ) {
-  res.cookie(oauthCookieName(tx.state), JSON.stringify(tx), {
+  res.cookie(oauthCookieName(tx.state, secure), JSON.stringify(tx), {
     ...base(secure),
-    path: '/v1/auth',
+    path: secure ? '/' : LEGACY_AUTH_PATH,
     maxAge: 10 * 60 * 1000,
   });
 }
@@ -74,10 +120,16 @@ export function clearOAuthCookie(
   state: string,
   secure: boolean,
 ) {
-  res.clearCookie(oauthCookieName(state), {
+  res.clearCookie(oauthCookieName(state, secure), {
     ...base(secure),
-    path: '/v1/auth',
+    path: secure ? '/' : LEGACY_AUTH_PATH,
   });
+  if (secure) {
+    res.clearCookie(oauthCookieName(state, false), {
+      ...base(true),
+      path: LEGACY_AUTH_PATH,
+    });
+  }
 }
 
 export function readOAuthCookie(raw: unknown): OAuthTransaction | null {

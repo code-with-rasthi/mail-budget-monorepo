@@ -160,7 +160,7 @@ pnpm --filter @mail-budget/api test:e2e     # end-to-end tests against the local
   <h2>Conventions every call follows</h2>
   <p class="sub">Base URL <code>http://localhost:4000/v1</code>. JSON in and out. The curls use <code>curl --json</code> (curl 7.82+, built into macOS) and keep the session in a cookie file, <code>mb.txt</code>.</p>
   <ul class="facts">
-    <li><b>Sessions are cookies</b><code>mb_access</code> (15 min, httpOnly) and <code>mb_refresh</code> (30 days, path <code>/v1/auth</code>). On a 401, call <code>POST /auth/refresh</code> once, then retry. Scripts may send <code>Authorization: Bearer &lt;access token&gt;</code> instead.</li>
+    <li><b>Sessions are cookies</b><code>__Host-mb_access</code> (15 min, httpOnly) and <code>__Host-mb_refresh</code> (30 days, path <code>/</code>) in production; locally over HTTP they are <code>mb_access</code> and <code>mb_refresh</code> (path <code>/v1/auth</code>). On a 401, call <code>POST /auth/refresh</code> once, then retry. Scripts may send <code>Authorization: Bearer &lt;access token&gt;</code> instead.</li>
     <li><b>CORS</b>Only <code>WEB_ORIGIN</code> is allowed, with credentials. Browser calls need <code>credentials: 'include'</code>.</li>
     <li><b>Pagination</b>Lists that grow take <code>?limit=</code> (1–100, default 50) and <code>?cursor=</code>, and return <code>{items, nextCursor}</code>. Pass <code>nextCursor</code> back until it is null.</li>
     <li><b>Versions on every draft</b>Posts, pages and parts carry <code>version</code>; templates and the website carry <code>revision</code>. Send the one you loaded. A stale one gets 409 <code>version_conflict</code> with the latest copy in <code>details</code>.</li>

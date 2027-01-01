@@ -4,25 +4,34 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { IS_PUBLIC } from './auth.decorators.js';
-import { ACCESS_COOKIE } from './cookies.js';
+import { accessCookieName } from './cookies.js';
 import { TokenService } from './token.service.js';
 
 /**
  * Global guard: every route needs a valid access token unless it is marked
- * @Public(). The token comes from the mb_access cookie (browser) or an
+ * @Public(). The token comes from the access cookie (browser) or an
  * `Authorization: Bearer` header (scripts, other clients).
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
+  private readonly accessCookie: string;
+
   constructor(
     private readonly reflector: Reflector,
     private readonly tokens: TokenService,
     private readonly prisma: PrismaService,
-  ) {}
+    config: ConfigService<Env, true>,
+  ) {
+    this.accessCookie = accessCookieName(
+      config.get('NODE_ENV', { infer: true }) === 'production',
+    );
+  }
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     if (
@@ -35,7 +44,7 @@ export class AuthGuard implements CanActivate {
 
     const req = ctx.switchToHttp().getRequest<Request>();
     const token =
-      bearer(req) ?? (req.cookies?.[ACCESS_COOKIE] as string | undefined);
+      bearer(req) ?? (req.cookies?.[this.accessCookie] as string | undefined);
     const user = token ? await this.tokens.verifyAccessToken(token) : null;
     if (!user) throw new UnauthorizedException();
 
