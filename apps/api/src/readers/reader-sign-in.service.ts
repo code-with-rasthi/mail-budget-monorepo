@@ -3,6 +3,7 @@ import { Mailer } from '@nestjs/mail';
 import { randomToken, TokenService } from '../auth/token.service.js';
 import { apiError } from '../common/errors.js';
 import { EmailConfig } from '../email/email.config.js';
+import { nameWithoutLink } from '../forms/notification-email.js';
 import { ReaderCheckoutService } from '../payments/reader-checkout.service.js';
 import { lockSubscriber } from '../payments/reader-subscriptions.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -80,10 +81,12 @@ export class ReaderSignInService {
     // The website's own address, never the one in the request. The token is in the fragment,
     // which browsers keep to themselves: it reaches no log and no other site.
     const link = `${await this.checkout.siteOrigin(site)}/subscribe/sign-in#token=${token}`;
-    const name = site.name.replace(/\s+/g, ' ').trim();
+    // Writers choose the name, and this goes out from the platform's own domain.
+    const siteName = nameWithoutLink(site.name);
+    const name = siteName ?? 'a publication on Publinn';
     try {
       await this.mailer.send({
-        from: { name, address: `no-reply@${this.config.platformDomain}` },
+        from: { name: siteName ?? 'Publinn', address: `no-reply@${this.config.platformDomain}` },
         to: email,
         subject: `Sign in to ${name}`,
         // Text only: SES rewrites links in HTML for click tracking, and this link is a secret.

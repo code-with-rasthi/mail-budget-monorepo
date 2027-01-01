@@ -8,7 +8,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import {
   CurrentMembership,
   RequirePermission,
@@ -16,6 +18,7 @@ import {
 } from '../access/access.decorators.js';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/token.service.js';
+import { LimitPerUser } from '../common/limit-per-user.js';
 import { pageQuerySchema, type PageQuery } from '../common/pagination.js';
 import { InvitationsService } from './invitations.service.js';
 import {
@@ -92,6 +95,7 @@ export class InvitationsController {
   }
 
   @Post()
+  @LimitPerUser(10)
   create(
     @CurrentMembership() m: Membership,
     @Body({ schema: createInvitationSchema }) body: CreateInvitationInput,
@@ -114,7 +118,12 @@ export class InvitationsController {
 export class AcceptInvitationController {
   constructor(private readonly invitations: InvitationsService) {}
 
+  /** Counted per account: only the invited address can ask, so this protects that inbox. */
   @Post('verification')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({
+    default: { limit: 5, ttl: 10 * 60_000, getTracker: (req) => req.user.id },
+  })
   @HttpCode(200)
   verify(
     @CurrentUser() user: AuthUser,
@@ -124,6 +133,10 @@ export class AcceptInvitationController {
   }
 
   @Post('accept')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({
+    default: { limit: 10, ttl: 60_000, getTracker: (req) => req.user.id },
+  })
   @HttpCode(200)
   accept(
     @CurrentUser() user: AuthUser,

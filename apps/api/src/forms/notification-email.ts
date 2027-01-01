@@ -31,6 +31,14 @@ export function oneLine(text: string, max = 100): string {
     : line;
 }
 
+/** A publication's name as one line, or null when it holds a web address or nothing at all. */
+export function nameWithoutLink(name: string): string | null {
+  const line = oneLine(name, 80);
+  return !line || /:\/\/|\bwww\.|[\p{L}\p{N}]\.\p{L}{2,}/iu.test(line)
+    ? null
+    : line;
+}
+
 /** Keeps line breaks and tabs, drops every other control character. */
 const plain = (text: string) =>
   text.replace(/\r\n?/g, '\n').replace(/(?![\n\t])\p{Cc}/gu, '');

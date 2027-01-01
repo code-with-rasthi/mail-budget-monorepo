@@ -4,6 +4,7 @@ import {
   RequirePermission,
   type Membership,
 } from '../access/access.decorators.js';
+import { LimitPerUser } from '../common/limit-per-user.js';
 import { importRequestSchema, type ImportRequest } from './local-data.js';
 import { ImportsService } from './imports.service.js';
 
@@ -18,6 +19,7 @@ export class ImportsController {
 
   @Post()
   @RequirePermission('imports.run')
+  @LimitPerUser(10)
   @HttpCode(200)
   run(
     @CurrentMembership() m: Membership,

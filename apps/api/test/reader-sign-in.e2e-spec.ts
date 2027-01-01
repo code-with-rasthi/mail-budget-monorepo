@@ -42,11 +42,11 @@ describe('Reader sign-in (e2e)', () => {
   const http = () => request(app.getHttpServer());
   const path = (at: Site, rest: string) => `/v1/public/sites/${at.slug}/${rest}`;
 
-  async function makeSite(): Promise<Site> {
+  async function makeSite(name?: string): Promise<Site> {
     const slug = `${runId}-${count++}`;
     const owner = await prisma.user.create({ data: { email: `${slug}@${runId}.test`, name: 'Owner' } });
     const { id } = await prisma.publication.create({
-      data: { name: `Site ${slug}`, slug, members: { create: { userId: owner.id, role: 'OWNER' } } },
+      data: { name: name ?? `Site ${slug}`, slug, members: { create: { userId: owner.id, role: 'OWNER' } } },
     });
     const website = await prisma.website.create({ data: { publicationId: id } });
     const version = await prisma.websiteVersion.create({
@@ -105,6 +105,21 @@ describe('Reader sign-in (e2e)', () => {
     expect((await account(body.token).expect(200)).body).toEqual({
       name: 'Ada', email, tier: 'FREE', subscribed: true, plan: null,
     });
+  });
+
+  it.each([
+    ['Ada’s\r\n  Letters', 'Ada’s Letters', 'Sign in to Ada’s Letters'],
+    ['Win at https://casino.test', 'Publinn', 'Sign in to a publication on Publinn'],
+    ['casino.com bonus', 'Publinn', 'Sign in to a publication on Publinn'],
+    ['x'.repeat(120), 'x'.repeat(79) + '…', `Sign in to ${'x'.repeat(79)}…`],
+  ])('keeps links out of the sender and subject: %j', async (name, from, subject) => {
+    const own = await makeSite(name);
+    const { email } = await makeReader(own);
+    await ask(email, {}, own).expect(204);
+    const [mail] = await mails(email, 1);
+    expect(mail.from).toMatchObject({ name: from });
+    expect(mail.subject).toBe(subject);
+    expect(mail.text).not.toContain('casino');
   });
 
   it('sends the link to the website’s own domain once it has one', async () => {

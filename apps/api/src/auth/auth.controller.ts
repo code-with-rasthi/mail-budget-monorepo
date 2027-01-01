@@ -13,9 +13,15 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import {
+  InjectThrottlerStorage,
+  Throttle,
+  ThrottlerGuard,
+  type ThrottlerStorage,
+} from '@nestjs/throttler';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
+import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import { AuthService, type ClientInfo } from './auth.service.js';
 import {
@@ -43,6 +49,10 @@ import {
 } from './oauth-providers.js';
 import { pkceChallenge, randomToken, type AuthUser } from './token.service.js';
 
+/** Sign-in attempts for one email address, whatever addresses they come from. */
+const LOGINS_PER_EMAIL = 20;
+const LOGINS_PER_EMAIL_MS = 15 * 60_000;
+
 @Controller('auth')
 export class AuthController {
   private readonly logger = new Logger(AuthController.name);
@@ -53,6 +63,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly providers: OAuthProviders,
+    @InjectThrottlerStorage() private readonly attempts: ThrottlerStorage,
     config: ConfigService<Env, true>,
   ) {
     this.webOrigin = config.get('WEB_ORIGIN', { infer: true });
@@ -98,6 +109,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    await this.limitLogins(body.email);
     const { userId } = await this.auth.loginWithPassword(body);
     setSessionCookies(
       res,
@@ -115,6 +127,8 @@ export class AuthController {
 
   /** Step 1: send the browser to Google. `?redirectTo=/path` picks where to land afterwards. */
   @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Get(':provider')
   start(
     @Param('provider') provider: string,
@@ -149,6 +163,8 @@ export class AuthController {
 
   /** Step 2: the provider sends the browser back here with a code. */
   @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Get(':provider/callback')
   async callback(
     @Param('provider') provider: string,
@@ -206,8 +222,14 @@ export class AuthController {
     }
   }
 
-  /** Swap the refresh cookie for fresh tokens. The web app calls this when it gets a 401. */
+  /**
+   * Swap the refresh cookie for fresh tokens. The web app calls this when it gets a 401:
+   * every 15 minutes per browser, and on each page a signed-out visitor opens. The limit
+   * is high because a whole office can share one address.
+   */
   @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
   @Post('refresh')
   @HttpCode(200)
   async refresh(
@@ -234,6 +256,23 @@ export class AuthController {
     const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
     if (token) await this.auth.revokeByRefreshToken(token);
     clearSessionCookies(res, this.secureCookies);
+  }
+
+  /** Counts unknown addresses too, so the answer doesn't show which ones have an account. */
+  private async limitLogins(email: string) {
+    const { isBlocked } = await this.attempts.increment(
+      `login-email:${email}`,
+      LOGINS_PER_EMAIL_MS,
+      LOGINS_PER_EMAIL,
+      LOGINS_PER_EMAIL_MS,
+      'login-email',
+    );
+    if (isBlocked)
+      throw apiError(
+        429,
+        'too_many_logins',
+        'Too many sign-in attempts for this email. Wait 15 minutes, or reset your password.',
+      );
   }
 
   private requireProvider(provider: string): ProviderName {
