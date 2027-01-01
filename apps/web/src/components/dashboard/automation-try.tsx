@@ -2,11 +2,15 @@
 
 import { useState } from "react";
 import { useAccount } from "@/dashboard/account";
-import { sampleNote } from "@/dashboard/automation-source";
-import { dayLabel, emailSteps, hoursBefore, plural } from "@/dashboard/automation-workflow";
-import { sendTest, type AutomationDetail } from "@/dashboard/automations-api";
+import { keepLastTest, lastTest } from "@/dashboard/automation-last-test";
+import { testIssues } from "@/dashboard/automation-live";
+import { automationsConnected, sampleNote } from "@/dashboard/automation-source";
+import { dayLabel, emailSteps, hoursBefore, plural, type WorkflowIssue } from "@/dashboard/automation-workflow";
+import { sendSampleTest, startTest, type AutomationDetail, type TestInput } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import { AutomationDialog, AutomationNote, Choices } from "./automation-shared";
+import type { ChangeAutomation } from "./automation-state";
+import { TestProgress } from "./automation-test-progress";
 import { Icon } from "./icon";
 import { errorMessage, SegmentProblem } from "./segment-shared";
 import { Button, Field, type ToastMessage } from "./ui";
@@ -14,13 +18,34 @@ import css from "./automations.module.css";
 
 const maxAddresses = 5;
 
-export function TryDialog({ automation, close, sent }: { automation: AutomationDetail; close: () => void; sent: (message: ToastMessage) => void }) {
+type TryProps = {
+  automation: AutomationDetail;
+  change: ChangeAutomation;
+  /** The last change was refused, so a test would leave it out. */
+  notSaved: boolean;
+  problems: (issues: WorkflowIssue[]) => void;
+  openStep: (stepId: string) => void;
+  close: () => void;
+  sent: (message: ToastMessage) => void;
+};
+
+/** The form for a test, or how the last one is going. */
+export function TryDialog(props: TryProps) {
+  const { me } = useAccount();
+  const { automation, close, openStep } = props;
+  const [testId, setTestId] = useState(() => (automationsConnected ? lastTest(me.id, automation.id) : null));
+  const keep = (next: string | null) => { keepLastTest(me.id, automation.id, next); setTestId(next); };
+  return testId ? <TestProgress key={testId} automation={automation} testId={testId} again={(gone) => (gone ? keep(null) : setTestId(null))} close={close} openStep={openStep} />
+    : <TryForm {...props} started={keep} />;
+}
+
+function TryForm({ automation, change, notSaved, problems, close, sent, started }: TryProps & { started: (testId: string) => void }) {
   const { publication } = useDashboard();
   const { me } = useAccount();
   const { graph } = automation;
   const [to, setTo] = useState([me.email]);
   const [adding, setAdding] = useState<string | null>(null);
-  const [timing, setTiming] = useState<"NOW" | "REAL_WAITS">("NOW");
+  const [timing, setTiming] = useState<TestInput["timing"]>("NOW");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const emails = emailSteps(graph);
@@ -32,14 +57,23 @@ export function TryDialog({ automation, close, sent }: { automation: AutomationD
 
   async function send() {
     setBusy(true);
+    setError("");
     try {
-      const { sentNow, later } = await sendTest(publication.id, automation.id, { to, timing });
+      if (automationsConnected) {
+        let testId = "";
+        // After the changes that are still being saved.
+        await change(async (current) => { testId = await startTest(publication.id, current, { to, timing }); return current; }, true);
+        return started(testId);
+      }
+      const { sentNow, later } = await sendSampleTest(publication.id, automation.id, { to, timing });
       const rest = later === 1 ? "The other one follows" : `The other ${later} follow`;
       sent({
         title: sentNow ? `${plural(sentNow, "email")} sent to ${who}` : `The emails to ${who} are planned`,
         detail: (later ? `${sentNow ? rest : "They go out"} after the real waits, the last one ${when}.` : "Look in your inbox in about a minute.") + sampleNote,
       });
     } catch (problem) {
+      const issues = testIssues(problem);
+      if (issues.length) return problems(issues);
       setError(errorMessage(problem));
       setBusy(false);
     }
@@ -60,7 +94,7 @@ export function TryDialog({ automation, close, sent }: { automation: AutomationD
         ) : (
           <form onSubmit={(event) => {
             event.preventDefault();
-            const address = adding.trim();
+            const address = adding.trim().toLowerCase();
             if (!to.includes(address)) setTo([...to, address]);
             setAdding(null);
           }}>
@@ -76,10 +110,14 @@ export function TryDialog({ automation, close, sent }: { automation: AutomationD
         ]} />
       )}
       <AutomationNote>Your readers get nothing, and this does not count in your results.</AutomationNote>
+      {automationsConnected && (!me.emailVerified || to.some((address) => address !== me.email)) && (
+        <AutomationNote>Other people can get 30 test emails an hour from you together, and 20 a day each.{!me.emailVerified && " Your own address is not confirmed yet, so it counts too."}</AutomationNote>
+      )}
+      {notSaved && <AutomationNote tone="yellow">Your last change is not saved, so a test would not have it. Save it first.</AutomationNote>}
       <SegmentProblem error={error} />
       <div className={css.dialogActions}>
         <Button onClick={close}>Cancel</Button>
-        <Button variant="primary" disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : `Send ${plural(emails.length, "email")} to ${who === "you" ? "me" : who}`}</Button>
+        <Button variant="primary" disabled={busy || notSaved || !to.length} onClick={() => void send()}>{busy ? "Sending…" : `Send ${plural(emails.length, "email")} to ${who === "you" ? "me" : who}`}</Button>
       </div>
     </AutomationDialog>
   );

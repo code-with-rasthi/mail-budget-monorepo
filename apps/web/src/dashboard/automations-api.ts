@@ -103,6 +103,21 @@ export type ActivateInput = {
   audience: "FUTURE" | "INCLUDE_LAST_30_DAYS";
   welcomePolicy: "REPLACE" | "BOTH" | null;
 };
+export type TestInput = { to: string[]; timing: "NOW" | "REAL_WAITS" };
+export type TestMessage = {
+  stepId: string;
+  subject: string;
+  to: string;
+  at: string;
+  /** With UNKNOWN nobody can tell whether it arrived, so it is not sent again. */
+  state: "WAITING" | "SENT" | "UNKNOWN" | "NOT_SENT";
+  /** It waits for its time. */
+  later: boolean;
+  reason: string | null;
+  /** Something in the email itself is wrong. */
+  canFix: boolean;
+};
+export type TestRun = { finished: boolean; startedAt: string; sent: number; messages: TestMessage[] };
 export type AutomationResults = {
   since: string;
   finished: number;
@@ -189,8 +204,18 @@ export const activate = async (publicationId: string, automation: AutomationDeta
 /** GET /:id/operations/:operationId */
 export const getOperation = async (publicationId: string, id: string, operationId: string): Promise<Operation> =>
   automationsConnected ? live.operation(publicationId, id, operationId) : { done: true, failed: false, processed: 0, total: 0 };
-/** Not connected yet: POST /:id/tests */
-export const sendTest = (publicationId: string, id: string, input: { to: string[]; timing: "NOW" | "REAL_WAITS" }) =>
+/** POST /:id/tests. Real emails go out. Answers with the id to follow it with. */
+export const startTest = async (publicationId: string, automation: AutomationDetail, input: TestInput): Promise<string> => {
+  if (!automationsConnected) throw notReady();
+  return live.startTest(publicationId, automation, input);
+};
+/** GET /:id/tests/:testRunId, only for the person who started it. */
+export const getTest = async (publicationId: string, id: string, testId: string): Promise<TestRun> => {
+  if (!automationsConnected) throw notReady();
+  return live.test(publicationId, id, testId);
+};
+/** The samples only count what would go out. */
+export const sendSampleTest = (publicationId: string, id: string, input: TestInput) =>
   sample(() => runs.sendTest(publicationId, id, input));
 /** Not connected yet: POST /:id/preflight with the intent PUBLISH_CHANGES, then POST /:id/changes */
 export const publishChanges = (publicationId: string, id: string, expectedRevision: number, readers: "EVERYONE" | "NEW_READERS") =>

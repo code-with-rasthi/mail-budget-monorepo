@@ -20,5 +20,8 @@ export async function command<T>(path: string, body: unknown, waits: readonly nu
   }
 }
 
+/** It was deleted, or it is not kept any longer. */
+export const isGone = (problem: unknown) => problem instanceof ApiError && problem.status === 404;
+
 /** Someone else, or another tab, saved this automation first. Nothing of this change was saved. */
 export const isVersionConflict = (problem: unknown) => problem instanceof ApiError && problem.code === "version_conflict";
