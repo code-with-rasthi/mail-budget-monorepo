@@ -159,23 +159,29 @@ export function Pagination({
   total,
   size,
   onChange,
+  hasNext,
+  itemCount,
 }: {
   page: number;
   total: number;
   size: number;
   onChange: (v: number) => void;
+  hasNext?: boolean;
+  itemCount?: number;
 }) {
-  const pages = Math.max(1, Math.ceil(total / size));
+  const start = (page - 1) * size;
+  const end = itemCount === undefined ? Math.min(page * size, total) : start + itemCount;
+  const pages = Math.max(1, Math.ceil(total / size), hasNext === undefined ? 1 : page + Number(hasNext));
   return (
     <div className={s.pagination}>
       <span>
-        {total === 0
+        {end <= start
           ? "0 results"
-          : ((page - 1) * size + 1).toLocaleString("en-US") +
+          : (start + 1).toLocaleString("en-US") +
             "–" +
-            Math.min(page * size, total).toLocaleString("en-US") +
+            end.toLocaleString("en-US") +
             " of " +
-            total.toLocaleString("en-US")}
+            Math.max(end, total).toLocaleString("en-US")}
       </span>
       <div>
         <Button disabled={page <= 1} onClick={() => onChange(page - 1)}>
@@ -184,7 +190,7 @@ export function Pagination({
         <span>
           Page {page} of {pages.toLocaleString("en-US")}
         </span>
-        <Button disabled={page >= pages} onClick={() => onChange(page + 1)}>
+        <Button disabled={!(hasNext ?? (page < pages))} onClick={() => onChange(page + 1)}>
           Next
         </Button>
       </div>

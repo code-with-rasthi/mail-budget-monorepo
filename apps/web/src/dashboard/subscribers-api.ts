@@ -37,19 +37,30 @@ export function getUnsubscribeLink(publicationId: string, subscriberId: string) 
   );
 }
 
+export type SubscriberPage = {
+  items: PublicationSubscriber[];
+  nextCursor: string | null;
+  total?: number;
+};
+
 export function listSubscribers(
   publicationId: string,
-  { limit, offset, tier, query }: {
+  { limit, offset, cursor, includeTotal, tier, query }: {
     limit: number;
-    offset: number;
+    offset?: number;
+    cursor?: string;
+    includeTotal?: boolean;
     tier?: PublicationSubscriber["tier"];
     query?: string;
   },
 ) {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (offset !== undefined) params.set("offset", String(offset));
+  if (cursor) params.set("cursor", cursor);
+  if (includeTotal !== undefined) params.set("includeTotal", String(includeTotal));
   if (tier) params.set("tier", tier);
   if (query) params.set("q", query);
-  return api<{ items: PublicationSubscriber[]; total: number }>(
+  return api<SubscriberPage>(
     "/publications/" + encodeURIComponent(publicationId) + "/subscribers?" + params,
   );
 }

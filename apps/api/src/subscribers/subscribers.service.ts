@@ -7,7 +7,17 @@ import { endRunsWithoutConsent } from '../automations/automation-reconciliation.
 import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
 import { recordSignupSignals } from '../automations/automation-signals.js';
 import { apiError } from '../common/errors.js';
-import type { SubscriberStatus } from '../generated/prisma/client.js';
+import {
+  decodeCursor,
+  literalContains,
+  pageQuerySchema,
+  toPage,
+} from '../common/pagination.js';
+import {
+  Prisma,
+  type Subscriber,
+  type SubscriberStatus,
+} from '../generated/prisma/client.js';
 import { ReaderCheckoutService } from '../payments/reader-checkout.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SLUG_PATTERN } from '../publications/slug.js';
@@ -21,12 +31,36 @@ import {
 } from './do-not-send.js';
 import { UnsubscribeTokens } from './unsubscribe-tokens.js';
 
-export const subscriberListSchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+export const subscriberListSchema = pageQuerySchema.extend({
+  cursor: z.string().optional(),
   offset: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
+  includeTotal: z.stringbool({ truthy: ['true'], falsy: ['false'] }).optional(),
   tier: z.enum(['FREE', 'PAID']).optional(),
   q: z.string().trim().max(254).optional(),
 });
+
+const subscriberCursorToken = z.base64url().min(1).max(500);
+const subscriberCursorKey = z.object({
+  subscribedAt: z.iso
+    .datetime({ precision: 3 })
+    .transform((date) => new Date(date)),
+  id: z.guid(),
+});
+
+function decodeSubscriberCursor(cursor: string) {
+  if (subscriberCursorToken.safeParse(cursor).success) {
+    const key = subscriberCursorKey.safeParse(
+      decodeCursor(cursor, ['subscribedAt', 'id']),
+    );
+    if (key.success) return key.data;
+  }
+  throw apiError(400, 'invalid_cursor', 'Invalid page cursor');
+}
+
+type SubscriberListItem = Pick<
+  Subscriber,
+  'id' | 'name' | 'email' | 'status' | 'tier' | 'source' | 'subscribedAt'
+>;
 
 const DAY_MS = 86_400_000;
 const dateKey = (timestamp: number) =>
@@ -301,35 +335,59 @@ export class SubscribersService {
 
   async list(
     publicationId: string,
-    { limit, offset, tier, q }: z.infer<typeof subscriberListSchema>,
-  ) {
-    const match = q
-      ? { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const }
-      : undefined;
-    const where = {
-      publicationId,
+    {
+      limit,
+      offset,
+      cursor,
       tier,
-      ...(match && { OR: [{ name: match }, { email: match }] }),
+      q,
+      includeTotal,
+    }: z.infer<typeof subscriberListSchema>,
+  ) {
+    const after =
+      cursor === undefined ? undefined : decodeSubscriberCursor(cursor);
+    if (after && offset !== 0)
+      throw apiError(400, 'invalid_cursor', 'Use either a cursor or an offset');
+
+    const match = q ? literalContains(q) : undefined;
+    const pattern = match ? `%${match.contains}%` : undefined;
+    const rowsQuery = this.prisma.$queryRaw<SubscriberListItem[]>`
+      SELECT id, name, email, status, tier, source, subscribed_at AS "subscribedAt"
+      FROM subscribers
+      WHERE publication_id = ${publicationId}::uuid
+        ${tier ? Prisma.sql`AND tier = ${tier}::"SubscriberTier"` : Prisma.empty}
+        ${pattern ? Prisma.sql`AND (name ILIKE ${pattern} OR email ILIKE ${pattern})` : Prisma.empty}
+        ${after ? Prisma.sql`AND (subscribed_at, id) < (${after.subscribedAt}::timestamptz, ${after.id}::uuid)` : Prisma.empty}
+      ORDER BY subscribed_at DESC, id DESC
+      LIMIT ${limit + 1} OFFSET ${offset}
+    `;
+    // Older clients expect a total on offset pages. Cursor pages default to rows only.
+    const [rows, total] =
+      (includeTotal ?? !after)
+        ? await this.prisma.$transaction([
+            rowsQuery,
+            this.prisma.subscriber.count({
+              where: {
+                publicationId,
+                tier,
+                ...(match && { OR: [{ name: match }, { email: match }] }),
+              },
+            }),
+          ])
+        : [await rowsQuery];
+
+    return {
+      ...toPage(
+        rows,
+        limit,
+        ({ subscribedAt, id }) => ({
+          subscribedAt: subscribedAt.toISOString(),
+          id,
+        }),
+        (row) => row,
+      ),
+      ...(total !== undefined && { total }),
     };
-    const [total, items] = await this.prisma.$transaction([
-      this.prisma.subscriber.count({ where }),
-      this.prisma.subscriber.findMany({
-        where,
-        skip: offset,
-        take: limit,
-        orderBy: [{ subscribedAt: 'desc' }, { id: 'desc' }],
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          status: true,
-          tier: true,
-          source: true,
-          subscribedAt: true,
-        },
-      }),
-    ]);
-    return { items, total };
   }
 
   async interests(publicationId: string, subscriberId: string) {

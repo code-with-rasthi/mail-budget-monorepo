@@ -10,6 +10,7 @@ import {
   getUnsubscribeLink,
   listSubscribers,
   type PublicationSubscriber as Subscriber,
+  type SubscriberPage,
 } from "@/dashboard/subscribers-api";
 import { Icon } from "./icon";
 import { DashboardMetrics, useAudienceSummary } from "./overview";
@@ -18,6 +19,8 @@ import { Badge, Button, Empty, Field, Modal, Pagination, Panel, Search, Tabs } f
 import s from "./dashboard.module.css";
 
 const pageSize = 8;
+type SubscriberPaging = { page: number; cursors: (string | undefined)[]; total?: number };
+const firstPage: SubscriberPaging = { page: 1, cursors: [undefined] };
 const statusLabels = {
   ACTIVE: "Active",
   UNSUBSCRIBED: "Unsubscribed",
@@ -133,25 +136,28 @@ function SubscriberDetails({ reader, publicationId, onClose }: {
 }
 
 function SubscriberRows({
-  publicationId, tier, query, page, onPageChange, onView, onReset, onExport,
+  publicationId, tier, query, paging, onPageChange, onView, onReset, onExport,
 }: {
   publicationId: string;
   tier?: Subscriber["tier"];
   query: string;
-  page: number;
-  onPageChange: (page: number) => void;
+  paging: SubscriberPaging;
+  onPageChange: (page: number, total: number, nextCursor: string | null) => void;
   onView: (reader: Subscriber) => void;
   onReset: () => void;
   onExport?: (ids: string[]) => void;
 }) {
-  const [result, setResult] = useState<{ items: Subscriber[]; total: number }>();
+  const { page, total: knownTotal } = paging;
+  const cursor = paging.cursors[page - 1];
+  const includeTotal = knownTotal === undefined;
+  const [result, setResult] = useState<SubscriberPage>();
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
 
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
-      listSubscribers(publicationId, { tier, query, limit: pageSize, offset: (page - 1) * pageSize })
+      listSubscribers(publicationId, { tier, query, limit: pageSize, cursor, includeTotal })
         .then((data) => { if (active) setResult(data); })
         .catch((err: Error) => { if (active) setError(err.message); });
     }, query ? 250 : 0);
@@ -159,7 +165,7 @@ function SubscriberRows({
       active = false;
       clearTimeout(timer);
     };
-  }, [publicationId, tier, query, page]);
+  }, [publicationId, tier, query, cursor, includeTotal]);
 
   if (error) return <Empty title="Subscribers couldn’t be loaded" description={error} />;
   if (!result) return (
@@ -172,7 +178,7 @@ function SubscriberRows({
       ))}
     </div>
   );
-  if (!result.total) return (
+  if (page === 1 && result.items.length === 0) return (
     <div className={s.postsEmpty} aria-live="polite">
       <span aria-hidden="true"><Icon name={query || tier ? "search" : "users"} size={44} /></span>
       {query || tier ? (
@@ -189,6 +195,24 @@ function SubscriberRows({
         </>
       )}
     </div>
+  );
+
+  const total = result.total ?? knownTotal ?? 0;
+  const pagination = (page > 1 || result.nextCursor) && (
+    <Pagination
+      page={page}
+      total={total}
+      size={pageSize}
+      itemCount={result.items.length}
+      hasNext={!!result.nextCursor}
+      onChange={(next) => onPageChange(next, total, result.nextCursor)}
+    />
+  );
+  if (result.items.length === 0) return (
+    <>
+      <Empty title="No subscribers on this page" description="Go back to see earlier results." />
+      {pagination}
+    </>
   );
 
   const allSelected = result.items.length > 0 && selected.length === result.items.length;
@@ -257,9 +281,7 @@ function SubscriberRows({
           </tbody>
         </table>
       </div>
-      {result.total > pageSize && (
-        <Pagination page={page} total={result.total} size={pageSize} onChange={onPageChange} />
-      )}
+      {pagination}
     </>
   );
 }
@@ -268,7 +290,7 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
   const { notify } = useDashboard();
   const [tier, setTier] = useState<Subscriber["tier"]>();
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [paging, setPaging] = useState(firstPage);
   const [attempt, setAttempt] = useState(0);
   const [viewing, setViewing] = useState<Subscriber>();
   const [transfer, setTransfer] = useState<{ kind: "import" | "export" | "history"; ids?: string[] }>();
@@ -281,9 +303,19 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
   );
 
   function refresh() {
-    setPage(1);
+    setPaging(firstPage);
     setAttempt((value) => value + 1);
     retry();
+  }
+
+  function changePage(page: number, total: number, nextCursor: string | null) {
+    setPaging((previous) => ({
+      page,
+      total,
+      cursors: page > previous.page && nextCursor
+        ? [...previous.cursors.slice(0, previous.page), nextCursor]
+        : previous.cursors,
+    }));
   }
 
   return (
@@ -296,12 +328,12 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
           value={tier ?? ""}
           onChange={(value) => {
             setTier(value === "FREE" || value === "PAID" ? value : undefined);
-            setPage(1);
+            setPaging(firstPage);
           }}
         />
         <Search label="Search subscribers" placeholder="Search subscribers…" value={search} onChange={(value) => {
           setSearch(value.slice(0, 254));
-          setPage(1);
+          setPaging(firstPage);
         }} />
         <div className={s.actions}>
           <Button onClick={refresh}>Refresh</Button>
@@ -317,18 +349,18 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
         </div>
       </div>
       <SubscriberRows
-        key={JSON.stringify([tier, query, page, attempt])}
+        key={JSON.stringify([tier, query, paging.page, attempt])}
         publicationId={publication.id}
         tier={tier}
         query={query}
-        page={page}
-        onPageChange={setPage}
+        paging={paging}
+        onPageChange={changePage}
         onView={setViewing}
         onExport={canExport ? (ids) => setTransfer({ kind: "export", ids }) : undefined}
         onReset={() => {
           if (query) setSearch("");
           else setTier(undefined);
-          setPage(1);
+          setPaging(firstPage);
         }}
       />
       {viewing && (

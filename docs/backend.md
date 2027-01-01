@@ -120,6 +120,10 @@ All management routes below are authenticated and publication scoped under `/v1/
 
 Global authenticated endpoints: current account, memberships/publications, creating a publication. Global catalog: `GET /v1/templates?kind=website|email|section` with name, category, preview URL, version and allowed block types. Return copied documents on use, never a live reference to catalog data. Don't expose another publication's saved templates as public catalog entries.
 
+### Subscriber list
+
+`GET /subscribers` returns up to `limit` subscribers, newest first, with `nextCursor` set to null at the end. Pass that cursor with the same `q` and `tier` to fetch the next page. Requests without a cursor still accept `offset` and return `total` by default. Cursor requests omit `total` by default. Set `includeTotal=true` or `includeTotal=false` to override either default.
+
 ### Subscriber CSV transfers
 
 In the Subscribers dashboard, Members and above can import Generic CSV or beehiiv files and view recent subscriber import receipts. Only Admins and the Owner can apply a separate do-not-send list, export eligible free readers or audience records, and see those receipts. Apply the Prisma migration before enabling the dashboard on an existing database. Set `SUBSCRIBER_TRANSFERS_ENABLED=false` and restart the API to pause transfers. Completed receipts remain available.
