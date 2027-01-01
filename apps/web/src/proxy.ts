@@ -25,6 +25,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Skip Next.js assets and files with an extension (images, icons, robots.txt):
-  // sites use the same bundled assets as the app.
-  matcher: ["/((?!_next/|.*\\.[^/]+$).*)"],
+  // sites use the same bundled assets as the app. Never skip /sites: the host in it has dots.
+  matcher: ["/((?!_next/|.*\\.[^/]+$).*)", "/sites/:path*"],
 };

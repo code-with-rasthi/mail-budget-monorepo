@@ -5,7 +5,8 @@ import type { WebsiteRoot } from "@/puck/website/model";
 import { livePaywall } from "@/sites/live-paywall-copy";
 import { MY_ACCOUNT_PATH, accountPageFromHeader } from "@/components/editor/my-account-model";
 import { currentReader, readerPost } from "@/sites/reader-session";
-import { getPlansForSale, getPost, getSite, type PublicSite } from "@/sites/site-api";
+import { requestedSite } from "@/sites/requested-site";
+import { getPlansForSale, getPost, type PublicSite } from "@/sites/site-api";
 import { SiteView } from "@/sites/site-view";
 import { pageMetadataText, pageSeo } from "@/puck/website/page-seo";
 
@@ -33,7 +34,7 @@ async function load({ params }: Props) {
   const { host: rawHost, path = [] } = await params;
   const host = decodeURIComponent(rawHost);
   const pagePath = "/" + path.join("/");
-  const result = await getSite(host);
+  const result = await requestedSite(host);
   return { host, pagePath, result };
 }
 

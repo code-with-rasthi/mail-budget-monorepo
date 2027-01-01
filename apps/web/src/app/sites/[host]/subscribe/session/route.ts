@@ -1,11 +1,11 @@
 import { answer, forgetReader, readerApi, readerToken, saveReaderToken } from "@/sites/reader-session";
 import { fromThisSite } from "@/sites/from-this-site";
-import { getSite } from "@/sites/site-api";
+import { requestedSite } from "@/sites/requested-site";
 
 type Context = { params: Promise<{ host: string }> };
 
 const siteOf = async ({ params }: Context) => {
-  const result = await getSite(decodeURIComponent((await params).host));
+  const result = await requestedSite(decodeURIComponent((await params).host));
   return result.ok ? result.site : null;
 };
 
