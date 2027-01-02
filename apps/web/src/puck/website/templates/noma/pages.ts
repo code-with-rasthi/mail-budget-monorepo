@@ -8,7 +8,7 @@ export const newsletter = page("newsletter", "Newsletter", "/newsletter", [
     asset("advertise"), "center 30%"),
   section("archive", "Articles archive", [
     posts("archive-posts", { layout: "archive-grid", cardAppearance: "editorial", query: { ...defaultQuery, count: 18 },
-      archive: { ...defaultArchive, gap: 32, initialCount: 9, batchSize: 9, showCategories: false, showLoadMore: false,
+      archive: { ...defaultArchive, gap: 32, initialCount: 9, batchSize: 9, showCategories: false,
         searchPlaceholder: "Search newsletters" },
     }),
   ], { paddingTop: 67, paddingBottom: 67, responsive: { tablet: { paddingTop: 42 }, mobile: { paddingTop: 34 } } }),

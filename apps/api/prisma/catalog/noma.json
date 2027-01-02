@@ -3649,7 +3649,7 @@
                         "batchSize": 9,
                         "showCategoryFilter": true,
                         "showCategories": false,
-                        "showLoadMore": false,
+                        "showLoadMore": true,
                         "showSearch": true,
                         "searchPlaceholder": "Search newsletters",
                         "gap": 32
@@ -14524,5 +14524,5 @@
       }
     }
   },
-  "version": 11
+  "version": 12
 }

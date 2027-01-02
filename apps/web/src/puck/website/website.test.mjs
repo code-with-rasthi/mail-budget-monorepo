@@ -2746,6 +2746,42 @@ test("no website text is under 12px, or 11px for short capital labels", () => {
   }
 });
 
+test("every post in a template's archive can be reached", () => {
+  for (const { key, website } of websiteCatalog) {
+    for (const { type, props } of catalogBlocks(website)) {
+      if (type !== "Posts" || !["alternating", "archive-grid"].includes(props.layout)) continue;
+      const { initialCount, showLoadMore } = props.archive;
+      assert.ok(showLoadMore || initialCount >= props.query.count, `${key}: ${props.name} hides posts`);
+    }
+  }
+});
+
+test("template article lists do not depend on a category the publication may not have", () => {
+  for (const { key, website } of websiteCatalog) {
+    for (const { props } of catalogBlocks(website)) assert.ok(!props.query?.category, `${key}: ${props.name}`);
+  }
+});
+
+test("each section of Avenue's home page has its own heading", () => {
+  const { website } = websiteCatalog.find(({ key }) => key === "avenue");
+  const headings = catalogBlocks(website.pages.find(({ path }) => path === "/").data)
+    .filter(({ type, props }) => type === "Heading" && props.level === "h2").map(({ props }) => props.text);
+  assert.ok(headings.includes("Latest articles"));
+  assert.equal(new Set(headings).size, headings.length);
+});
+
+test("background photos wait until their section is near the screen", () => {
+  const found = { "content-visibility": [], "background-image": [] };
+  postcss.parse(readFileSync(new URL("./website-blocks.module.css", import.meta.url), "utf8")).walkDecls((declaration) => {
+    const { selector } = declaration.parent;
+    if (selector?.includes(".backgroundMedia")) found[declaration.prop]?.push([selector, declaration.value]);
+  });
+  // A browser skips what is inside a far-away "content-visibility: auto" box, but still loads the box's own background.
+  assert.deepEqual(found["content-visibility"], [[".backgroundMedia", "auto"]]);
+  assert.equal(found["background-image"].length, 4);
+  for (const [selector] of found["background-image"]) assert.match(selector, /\.backgroundMedia::before$/);
+});
+
 test("a crowded phone header keeps its menu button in reach", () => {
   const css = postcss.parse(readFileSync(new URL("./website-blocks.module.css", import.meta.url), "utf8"));
   const rules = [];

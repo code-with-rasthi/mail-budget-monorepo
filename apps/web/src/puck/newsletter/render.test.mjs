@@ -35,7 +35,10 @@ test("Daily Edit email renders the current post title once and includes the char
     article, baseUrl: "https://example.org", publication: { name: "The Daily Edit" },
   });
   assert.deepEqual(result.issues, []);
-  assert.equal(result.html.split(title).length - 1, 1);
+  // Readers see the title in the issue itself, not only in the page's <title>.
+  const visible = result.html.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i, "");
+  assert.equal(visible.split(title).length - 1, 1);
+  assert.match(visible, new RegExp(`<h1\\b[^>]*>${title}</h1>`));
   assert.match(result.html, /href="https:\/\/example\.org\/articles\/monday"[^>]*>Open in browser/);
   assert.match(result.html, /src="https:\/\/example\.org\/templates\/daily-edit\/chart\.png"/);
   assert.match(result.html, /href="\{\{unsubscribe_url\}\}"/);

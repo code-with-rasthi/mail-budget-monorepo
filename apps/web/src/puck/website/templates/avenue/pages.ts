@@ -54,7 +54,7 @@ const categories = section("categories", "Explore our categories", [
       heading("categories-title", "Explore our\nCategories", { fontSize: 52 }, "h2", "Explore our<br><em>Categories</em>"),
       copy("categories-description", "Explore fresh ideas in culture, design, and creative work."),
     ]),
-    posts("categories-story", 1, { category: "Culture" }, { cardAppearance: "overlay", cssClass: "avenue-category-story" }),
+    posts("categories-story", 1, { order: "oldest" }, { cardAppearance: "overlay", cssClass: "avenue-category-story" }),
     group("categories-right", "Explore design", [
       archiveLink("categories-all"),
       group("categories-architecture", "Architecture photos", [
@@ -85,7 +85,7 @@ export const home = page("home", "Home", "/", [
   ]),
   aboutPublication,
   section("latest", "Latest articles", [
-    storiesIntro("latest", "What you will get"),
+    storiesIntro("latest", "Latest articles"),
     posts("latest-posts", 5, {}, { cssClass: "avenue-mosaic" }),
   ]),
 ]);

@@ -789,11 +789,93 @@
           }
         },
         {
+          "type": "EmailSection",
+          "props": {
+            "id": "daily-email-opening",
+            "name": "Issue title",
+            "content": [
+              {
+                "type": "EmailPostTitle",
+                "props": {
+                  "id": "daily-email-title",
+                  "name": "Post title",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Bold",
+                    "color": "#1C2425",
+                    "fontSize": 30,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.4,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              }
+            ],
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "transparent",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2,
+              "paddingTop": 8,
+              "paddingBottom": 20,
+              "paddingLeft": 22,
+              "paddingRight": 22
+            }
+          }
+        },
+        {
           "type": "EmailArticleBody",
           "props": {
             "id": "daily-email-body",
             "name": "Article Content",
-            "showTitle": true,
+            "showTitle": false,
             "showMeta": false,
             "style": {
               "width": 552,
@@ -1113,5 +1195,5 @@
       ]
     }
   },
-  "version": 2
+  "version": 3
 }

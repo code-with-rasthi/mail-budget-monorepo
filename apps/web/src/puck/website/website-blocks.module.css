@@ -184,11 +184,22 @@
   z-index: -1;
   pointer-events: none;
   border-radius: inherit;
-  background-image: var(--background-image);
   background-size: var(--background-size);
   background-position: var(--background-position);
   background-repeat: var(--background-repeat);
   opacity: var(--background-image-opacity, 1);
+  content-visibility: auto;
+}
+/* The photo sits inside the layer, so browsers load it only when its section comes near the screen. */
+.backgroundMedia::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: var(--background-image);
+  background-size: inherit;
+  background-position: inherit;
+  background-repeat: inherit;
 }
 /* Puck's inline drag ref writes position:relative. Preserve the authored layout. */
 .block[data-position="absolute"] {
@@ -1603,8 +1614,10 @@
     > .block[data-auto-margin-right]:not([data-mobile-margin-right]) {
     margin-right: 0 !important;
   }
-  .backgroundMedia {
+  .backgroundMedia::before {
     background-image: var(--phone-background-image);
+  }
+  .backgroundMedia {
     background-size: var(--phone-background-size);
     background-position: var(--phone-background-position);
     background-repeat: var(--phone-background-repeat);
@@ -1821,7 +1834,7 @@
   .block.block.block.block[data-responsive-tablet~="media"] > .backgroundMedia {
     display: var(--rt-media-display) !important;
   }
-  .block.block.block.block[data-responsive-tablet~="media"] > .backgroundMedia {
+  .block.block.block.block[data-responsive-tablet~="media"] > .backgroundMedia::before {
     background-image: var(--rt-media-image) !important;
   }
   .block.block.block.block[data-responsive-tablet~="media"] > .backgroundMedia {
@@ -2002,7 +2015,7 @@
   .block.block.block.block[data-responsive-mobile~="media"] > .backgroundMedia {
     display: var(--rm-media-display) !important;
   }
-  .block.block.block.block[data-responsive-mobile~="media"] > .backgroundMedia {
+  .block.block.block.block[data-responsive-mobile~="media"] > .backgroundMedia::before {
     background-image: var(--rm-media-image) !important;
   }
   .block.block.block.block[data-responsive-mobile~="media"] > .backgroundMedia {

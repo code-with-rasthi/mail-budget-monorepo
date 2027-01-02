@@ -1289,8 +1289,8 @@
                                   "query": {
                                     "source": "latest",
                                     "count": 1,
-                                    "order": "newest",
-                                    "category": "Culture",
+                                    "order": "oldest",
+                                    "category": "",
                                     "ids": []
                                   },
                                   "cardAppearance": "overlay",
@@ -2286,7 +2286,7 @@
                           "type": "Container",
                           "props": {
                             "id": "avenue-block-51",
-                            "name": "What you will get",
+                            "name": "Latest articles",
                             "style": {
                               "width": 1200,
                               "height": 420,
@@ -2324,7 +2324,7 @@
                                 "type": "Heading",
                                 "props": {
                                   "id": "avenue-block-52",
-                                  "name": "What you will get",
+                                  "name": "Latest articles",
                                   "style": {
                                     "width": 87,
                                     "height": 24,
@@ -2359,7 +2359,7 @@
                                     "fluidText": true,
                                     "minFontSize": 32
                                   },
-                                  "text": "What you will get",
+                                  "text": "Latest articles",
                                   "level": "h2"
                                 }
                               },
@@ -12727,5 +12727,5 @@
       }
     }
   },
-  "version": 3
+  "version": 4
 }

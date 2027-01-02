@@ -59,7 +59,10 @@ export const dailyEditNewsletterTemplate: NewsletterDesign & { id: string; descr
       emailSection("daily-email-header", "Masthead", [
         banner("daily-email-banner", base + "masthead.png", "The Daily Edit", { radius: 12 }),
       ], { paddingBottom: 16 }),
-      { type: "EmailArticleBody", props: { id: "daily-email-body", name: "Article Content", showTitle: true,
+      emailSection("daily-email-opening", "Issue title", [
+        emailWidget("EmailPostTitle", "daily-email-title", { color: ink, fontSize: 30 }),
+      ], { paddingTop: 8, paddingBottom: 20, paddingLeft: 22, paddingRight: 22 }),
+      { type: "EmailArticleBody", props: { id: "daily-email-body", name: "Article Content", showTitle: false,
         showMeta: false, style: emailStyle({ padding: 0, background: "#FFFFFF", color: ink }) } },
       footerSection({ id: "daily-email-footer", text: "You are receiving this email because you subscribed.",
         style: emailStyle({ align: "center", color: ink, background: "#F5F7F7", padding: 26, radius: 12, fontSize: 12 }),
