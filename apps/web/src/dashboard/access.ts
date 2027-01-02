@@ -1,3 +1,5 @@
+import { automationsAvailable } from "./automation-source.ts";
+
 /** What each role is called and which parts of the dashboard it opens. The API enforces the same rules. */
 
 export type RoleLabel = "Owner" | "Admin" | "Member" | "Contributor";
@@ -33,6 +35,8 @@ interface NavLink {
   needs?: string;
   /** Hidden until the API can take payments. */
   payments?: boolean;
+  /** Built, but switched off for everyone. */
+  off?: boolean;
 }
 
 /** What decides which pages someone sees. */
@@ -65,6 +69,7 @@ export const navigation: { group: string; links: NavLink[] }[] = [
     links: [
       { label: "Email", href: "/dashboard/email", icon: "mail", needs: "publication.update" },
       { label: "Email Templates", href: "/dashboard/email-templates", icon: "template", needs: "templates.edit" },
+      { label: "Automations", href: "/dashboard/automations", icon: "bolt", needs: "publication.update", off: !automationsAvailable },
     ],
   },
   {
@@ -92,7 +97,7 @@ export function canOpen(publication: Access, pathname: string) {
 
 /** Whether a page is switched off for everyone, whatever their role. */
 export const isUnavailable = (publication: Access, pathname: string) =>
-  !!linkFor(pathname)?.payments && !publication.paymentsAvailable;
+  !!linkFor(pathname)?.off || (!!linkFor(pathname)?.payments && !publication.paymentsAvailable);
 
 /** The menu for a role, without groups that would be empty. */
 export const navigationFor = (publication: Access) =>

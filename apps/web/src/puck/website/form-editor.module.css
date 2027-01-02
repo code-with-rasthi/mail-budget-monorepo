@@ -149,10 +149,9 @@
   outline-offset: 2px;
 }
 
-.formBuilder .required {
+.formBuilder label:has(> [role="switch"]) {
   flex-direction: row;
   align-items: center;
-  gap: 7px;
 }
 
 .disclosure {

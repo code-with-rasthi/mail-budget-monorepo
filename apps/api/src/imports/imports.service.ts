@@ -1,5 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
+import {
+  lockAutomationRegistryExclusive,
+  MAX_REGISTRY_LOCK_WAIT_MS,
+  REGISTRY_LOCK_RETRY_DELAYS,
+  REGISTRY_LOCK_TIMEOUT_MS,
+  registryBusyError,
+} from '../automations/automation-registry-lock.js';
 import { apiError, type FieldError } from '../common/errors.js';
 import { nextFreeSlug, slugFrom, URL_SLUG } from '../common/slugs.js';
 import {
@@ -14,6 +21,7 @@ import { Prisma, type ImportItemKind } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
 import { postEmailFields } from '../posts/post-rules.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { contended } from '../segments/segment-errors.js';
 import type { WebsiteContent } from '../templates/catalog.js';
 import {
   canonical,
@@ -200,6 +208,18 @@ class Run {
   }
 }
 
+interface PreparedWebsite {
+  pages: WebsiteContent['pages'];
+  parts: WebsiteContent['parts'];
+  catalog: {
+    id: string;
+    version: number;
+    versions: { id: string; version: number }[];
+  } | null;
+  problems: FieldError[];
+  warnings: { item: string; message: string }[];
+}
+
 /**
  * Imports the editor's browser data into a publication, explicitly and
  * all-or-nothing: posts, authors, categories, newsletter templates and the
@@ -215,11 +235,58 @@ export class ImportsService {
 
   async run(actor: Membership, request: ImportRequest): Promise<ImportReport> {
     const { source, options } = request;
+    // Do slow website validation, document cleaning and catalog lookup BEFORE acquiring any lock.
+    const preparedWebsite = source.workspace
+      ? await this.prepareWebsite(source.workspace)
+      : null;
+
+    // Only a non-dry-run import that can actually replace website pages takes the exclusive
+    // automation registry lock (with bounded wait and 409 busy, matching activation).
+    const needsRegistryLock =
+      !options.dryRun &&
+      Boolean(options.replaceWebsite) &&
+      Boolean(preparedWebsite && !preparedWebsite.problems.length);
+
+    if (!needsRegistryLock) {
+      return this.runOnce(actor, request, preparedWebsite, null);
+    }
+
+    const deadline = Date.now() + MAX_REGISTRY_LOCK_WAIT_MS;
+    for (let attempt = 0; ; attempt += 1) {
+      const remainingMs = Math.max(
+        100,
+        Math.min(REGISTRY_LOCK_TIMEOUT_MS, deadline - Date.now()),
+      );
+      try {
+        return await this.runOnce(actor, request, preparedWebsite, remainingMs);
+      } catch (err) {
+        if (!contended(err)) throw err;
+        const delay = REGISTRY_LOCK_RETRY_DELAYS[attempt];
+        if (delay === undefined || Date.now() + delay >= deadline) {
+          throw registryBusyError();
+        }
+        await new Promise((r) => setTimeout(r, delay));
+      }
+    }
+  }
+
+  private async runOnce(
+    actor: Membership,
+    request: ImportRequest,
+    preparedWebsite: PreparedWebsite | null,
+    registryLockTimeoutMs: number | null,
+  ): Promise<ImportReport> {
+    const { source, options } = request;
     try {
       return await this.prisma.$transaction(
         async (tx) => {
-          // Imports publish posts and add templates: take turns with the publish,
-          // template and website checks that use the same lock.
+          if (registryLockTimeoutMs !== null) {
+            await tx.$executeRawUnsafe(
+              `SET LOCAL lock_timeout = '${registryLockTimeoutMs}ms'`,
+            );
+            await lockAutomationRegistryExclusive(tx, actor.publicationId);
+            await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '0'`);
+          }
           await lockPublication(tx, actor.publicationId);
           const importRun = await tx.importRun.create({
             data: {
@@ -231,7 +298,7 @@ export class ImportsService {
             select: { id: true },
           });
           const run = new Run(tx, actor, importRun.id, options);
-          if (source.workspace) await this.importWebsite(run, source.workspace);
+          if (preparedWebsite) await this.importWebsite(run, preparedWebsite);
           if (source.library) {
             await this.importAuthors(run, source.library);
             await this.importTemplates(run, source.library);
@@ -264,8 +331,27 @@ export class ImportsService {
 
   // ── Website ────────────────────────────────────────────────────────────
 
-  private async importWebsite(run: Run, ws: Workspace) {
+  private async prepareWebsite(ws: Workspace): Promise<PreparedWebsite> {
     const problems: FieldError[] = [];
+    const warnings: { item: string; message: string }[] = [];
+    const warn = (item: string, message: string) => {
+      if (warnings.length < MAX_WARNINGS) warnings.push({ item, message });
+    };
+    const clean = (doc: unknown, spec: DocumentSpec, item: string) => {
+      const { doc: cleaned, blanked } = blankUnsafeUrls(doc);
+      for (const at of blanked) {
+        warn(
+          item,
+          `Removed a link or image that can't be kept (unsafe or embedded in the browser) at ${at}`,
+        );
+      }
+      const issues = documentIssues(cleaned, spec).map((i) => ({
+        path: i.path.join('.'),
+        message: i.message,
+      }));
+      return { doc: cleaned as PuckDocument, issues };
+    };
+
     const pages: WebsiteContent['pages'] = [];
     const taken = new Set<string>();
     ws.pages.forEach((raw, i) => {
@@ -273,7 +359,7 @@ export class ImportsService {
       const title = str(raw.name).trim();
       const path = normalizePath(str(raw.path));
       if (QA_PAGES.has(path))
-        return run.warn(`page ${path}`, 'Skipped the local QA page');
+        return warn(`page ${path}`, 'Skipped the local QA page');
       if (!title || title.length > 80)
         problems.push({
           path: `${at}.name`,
@@ -285,7 +371,7 @@ export class ImportsService {
       if (taken.has(path))
         problems.push({ path: `${at}.path`, message: `Two pages use ${path}` });
       taken.add(path);
-      const { doc, issues } = run.clean(raw.data, WEBSITE_SPEC, `page ${path}`);
+      const { doc, issues } = clean(raw.data, WEBSITE_SPEC, `page ${path}`);
       problems.push(
         ...issues
           .slice(0, 5)
@@ -301,7 +387,7 @@ export class ImportsService {
 
     const catalog =
       ws.templateId === 'cloudline'
-        ? await run.tx.template.findUnique({
+        ? await this.prisma.template.findUnique({
             where: { catalogKey: 'cloudline' },
             select: {
               id: true,
@@ -312,7 +398,7 @@ export class ImportsService {
           })
         : null;
     const part = (value: unknown, name: string) => {
-      const { doc, issues } = run.clean(value, WEBSITE_SPEC, name);
+      const { doc, issues } = clean(value, WEBSITE_SPEC, name);
       problems.push(
         ...issues
           .slice(0, 5)
@@ -327,7 +413,7 @@ export class ImportsService {
       (catalog?.content as WebsiteContent | undefined)?.parts.articleLayout ??
       emptyDoc();
     if (ws.articleTemplate === undefined)
-      run.warn(
+      warn(
         'article layout',
         'Not in the browser data; using the template default',
       );
@@ -340,11 +426,16 @@ export class ImportsService {
       ),
     };
 
-    if (problems.length) {
+    return { pages, parts, catalog, problems, warnings };
+  }
+
+  private async importWebsite(run: Run, prepared: PreparedWebsite) {
+    for (const w of prepared.warnings) run.warn(w.item, w.message);
+    if (prepared.problems.length) {
       run.report.website = {
         status: 'failed',
-        reason: problems[0].message,
-        problems: problems.slice(0, 50),
+        reason: prepared.problems[0].message,
+        problems: prepared.problems.slice(0, 50),
       };
       return;
     }
@@ -360,6 +451,7 @@ export class ImportsService {
       };
       return;
     }
+    const { catalog, pages, parts } = prepared;
     const { websiteId } = await this.website.replaceDrafts(run.tx, run.actor, {
       templateId: catalog?.id ?? null,
       templateVersionId:
@@ -367,6 +459,7 @@ export class ImportsService {
         null,
       content: { pages, parts },
       replace: true,
+      dryRun: run.options.dryRun,
     });
     await run.remember('WEBSITE', 'workspace', websiteId);
     run.report.website = { status: 'imported', pages: pages.length };

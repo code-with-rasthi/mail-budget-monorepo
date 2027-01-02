@@ -18,24 +18,24 @@ export function WidgetThemeControl({
 }) {
   const normalized = kind === "menu" ? normalizeMenuTheme(value) : normalizeSubscribeTheme(value);
   const labels: Record<string, string> = {
-    activeColor: "Active link colour",
-    hoverColor: "Link hover colour",
+    activeColor: "Active link color",
+    hoverColor: "Link hover color",
     popupBackground: "Menu background",
-    popupColor: "Menu text colour",
+    popupColor: "Menu text color",
     gap: "Link spacing",
-    popupRadius: "Menu radius",
+    popupRadius: "Menu corners",
     background: "Field background",
-    inputColor: "Input colour",
-    placeholderColor: "Placeholder colour",
+    inputColor: "Input color",
+    placeholderColor: "Placeholder color",
     buttonBackground: "Submit background",
-    buttonColor: "Submit colour",
-    radius: "Form radius",
-    buttonRadius: "Submit radius",
+    buttonColor: "Submit color",
+    radius: "Form corners",
+    buttonRadius: "Submit corners",
     inputSize: "Input font size",
     buttonSize: "Submit font size",
   };
   return (
-    <div style={{ display: "grid", gap: 10 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
       <small>Shared across desktop, tablet and mobile.</small>
       {Object.entries(normalized).map(([key, next]) =>
         typeof next === "number" ? (

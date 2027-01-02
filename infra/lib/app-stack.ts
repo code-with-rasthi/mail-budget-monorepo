@@ -32,6 +32,17 @@ export interface AppStackProps extends StackProps {
   readonly publinnContactEmail?: string;
   /** Publinn's share of what readers pay owners, in percent. */
   readonly readerPaymentFeePercent: number;
+  /** Automations (docs/automations.md, "Before launch" has the order for turning these on). */
+  readonly automations: {
+    /** Owners can turn automations on, and readers enter them. */
+    readonly admission: boolean;
+    /** Automations send emails. */
+    readonly dispatch: boolean;
+    /** A form can start one, after the reader confirms by email. */
+    readonly formConfirmation: boolean;
+    /** The dashboard shows the Automations screens. */
+    readonly screens: boolean;
+  };
 }
 
 const REPO_ROOT = join(import.meta.dirname, "../..");
@@ -60,6 +71,7 @@ export class AppStack extends Stack {
       publinnPlansEnabled,
       publinnContactEmail = "",
       readerPaymentFeePercent,
+      automations,
     } = props;
     const vpc = data.vpc;
     const publicSubnets = { subnetType: ec2.SubnetType.PUBLIC };
@@ -157,6 +169,10 @@ export class AppStack extends Stack {
         PUBLINN_PLANS_ENABLED: String(publinnPlansEnabled),
         PUBLINN_CONTACT_EMAIL: publinnContactEmail,
         READER_PAYMENT_FEE_PERCENT: String(readerPaymentFeePercent),
+        AUTOMATIONS_ADMISSION_ENABLED: String(automations.admission),
+        AUTOMATIONS_DISPATCH_ENABLED: String(automations.dispatch),
+        AUTOMATIONS_FORM_CONFIRMATION_ENABLED: String(automations.formConfirmation),
+        AUTOMATIONS_FORM_CONFIRMATION_URL: `https://app.${domain}/automations/confirm`,
       },
       secrets: {
         ...databaseSecrets,
@@ -186,6 +202,7 @@ export class AppStack extends Stack {
         // Inlined into the browser bundle at build time.
         NEXT_PUBLIC_API_URL: `https://api.${domain}`,
         NEXT_PUBLIC_SITE_DOMAIN: domain,
+        NEXT_PUBLIC_AUTOMATIONS: automations.screens ? "api" : "",
       }),
       memoryReservationMiB: 768,
       environment: {

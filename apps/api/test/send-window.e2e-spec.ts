@@ -729,6 +729,58 @@ describe('The Send window (e2e)', () => {
     }
   }, 15_000);
 
+  describe.each(['test-email', 'test-emails'])('%s to the account address', (route) => {
+    const email = at('owner');
+    const sendToSelf = (id: string) =>
+      as.post(`${base}/posts/${id}/${route}`, route === 'test-emails' ? { to: [at('OWNER')] } : undefined);
+    const verify = () => prisma.user.update({
+      where: { email },
+      data: { emailVerifiedAt: new Date() },
+    });
+
+    afterEach(async () => {
+      await prisma.user.update({ where: { email }, data: { emailVerifiedAt: null } });
+      await prisma.subscriber.deleteMany({ where: { publicationId, email } });
+      await prisma.testEmail.deleteMany({ where: { publicationId, email } });
+    });
+
+    it('checks whether the address is blocked until it is verified', async () => {
+      const title = `Blocked account address (${route})`;
+      const { id } = await draft(title);
+      const sent = () => mailbox.filter({ subject: `[Test] ${title}` });
+      await prisma.subscriber.create({ data: { publicationId, email, status: 'BOUNCED' } });
+
+      const blocked = await sendToSelf(id).expect(409);
+      expect(blocked.body.code).toBe('address_blocked');
+      expect(sent()).toHaveLength(0);
+
+      await verify();
+      await sendToSelf(id).expect(200);
+      expect(sent()).toHaveLength(1);
+    });
+
+    it('counts the address toward the daily limit until it is verified', async () => {
+      const title = `Account address limit (${route})`;
+      const { id } = await draft(title);
+      const sent = () => mailbox.filter({ subject: `[Test] ${title}` });
+      // These count toward the address's daily limit but not the publication's hourly limit.
+      const createdAt = new Date(Date.now() - 2 * 60 * 60_000);
+      await prisma.testEmail.createMany({
+        data: Array.from({ length: 19 }, () => ({ publicationId, email, createdAt })),
+      });
+
+      await sendToSelf(id).expect(200);
+      const limited = await sendToSelf(id).expect(429);
+      expect(limited.body.code).toBe('too_many_tests');
+      expect(sent()).toHaveLength(1);
+
+      await verify();
+      await sendToSelf(id).expect(200);
+      expect(sent()).toHaveLength(2);
+      expect(await prisma.testEmail.count({ where: { publicationId, email } })).toBe(20);
+    });
+  });
+
   describe('tests to other people', () => {
     const test = (id: string, to: string[]) =>
       as.post(`${base}/posts/${id}/test-emails`, { to });
@@ -791,8 +843,6 @@ describe('The Send window (e2e)', () => {
       expect(
         await prisma.testEmail.count({ where: { publicationId } }),
       ).toBeLessThanOrEqual(30);
-      // Your own address is always allowed.
-      await test(id, [at('owner')]).expect(200);
     });
   });
 

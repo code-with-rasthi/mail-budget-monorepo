@@ -16,12 +16,13 @@ import { api, type ApiError } from "@/lib/api";
 import { localDraftsHref, publicationEditorHref, publicationWebsiteHref, type PublicationEditorTarget } from "@/lib/editor-routes";
 import type { WebsiteOverview } from "@/dashboard/website-api";
 import { pageSeo } from "@/puck/website/page-seo";
-import { applyOp, planSync, renamePageId, type SyncOp } from "./remote-sync";
+import { applyOp, isSavedCopy, planSync, renamePageId, saveProblem, type SyncOp } from "./remote-sync";
 import {
   loadRemoteWorkspace,
   remoteTarget,
   saveNewsletter,
   websiteUrl,
+  type PageFull,
   type RemoteVersions,
 } from "./remote-workspace";
 
@@ -51,6 +52,8 @@ let remote: {
   versions: RemoteVersions;
   running: Promise<void> | null;
   again: boolean;
+  /** Changes sent without getting an answer, by page or part: the server may have them. */
+  unanswered: Map<string, SyncOp[]>;
 } | null = null;
 function emit(next: Snapshot | null) {
   snapshot = next;
@@ -155,6 +158,7 @@ async function openRemote(target: PublicationEditorTarget) {
     versions: loaded.versions,
     running: null,
     again: false,
+    unanswered: new Map(),
   };
   const workspace = restoreBrowserSignInModal(loaded.workspace, window.localStorage, publicationId);
   dirty = workspace !== loaded.workspace;
@@ -162,10 +166,57 @@ async function openRemote(target: PublicationEditorTarget) {
   if (dirty) void syncRemote();
 }
 
-function conflictMessage(err: ApiError) {
-  return err.code === "version_conflict"
-    ? "Someone else changed this website while you were editing. Reload the editor to get the latest version; your unsaved changes here will be lost."
-    : err.message;
+const opKey = (op: SyncOp) =>
+  op.kind === "part" ? op.part : op.kind === "create" ? op.localId : op.kind === "order" ? op.kind : op.id;
+
+/**
+ * Sends one change, and returns the change the server now has. That is an earlier one when the
+ * server had already saved it but its answer got lost; the next round sends what is still missing.
+ */
+async function saveOp(op: SyncOp): Promise<{ op: SyncOp; id?: string }> {
+  const r = remote!;
+  const key = opKey(op);
+  const unanswered = r.unanswered.get(key) ?? [];
+  const answered = <T>(result: T) => {
+    r.unanswered.delete(key);
+    return result;
+  };
+  try {
+    if (op.kind === "create" && unanswered.length) {
+      const found = await findCreatedPage(unanswered);
+      if (found) return answered(found);
+    }
+    return answered({ op, id: await runOp(op) });
+  } catch (err) {
+    const { status, code, current } = err as ApiError;
+    if (op.kind === "delete" && code === "page_not_found") {
+      delete r.versions.pages[op.id];
+      return answered({ op });
+    }
+    if (code === "version_conflict" && current) {
+      const server = current as PageFull;
+      const mine = [op, ...unanswered].find((sent) => isSavedCopy(r.saved, sent, server));
+      if (mine?.kind === "update") r.versions.pages[mine.id] = server.version;
+      if (mine?.kind === "part") r.versions.parts[mine.part] = server.version;
+      if (mine) return answered({ op: mine });
+    }
+    if (!status || status >= 500) r.unanswered.set(key, [op, ...unanswered]);
+    throw err;
+  }
+}
+
+/** The page an earlier request created, when only its answer got lost. */
+async function findCreatedPage(sent: SyncOp[]) {
+  const r = remote!;
+  const pages = websiteUrl(r.publicationId) + "/pages/";
+  const overview = await api<WebsiteOverview>(websiteUrl(r.publicationId));
+  for (const { id } of overview.pages.filter((page) => !(page.id in r.versions.pages))) {
+    const page = await api<PageFull>(pages + id);
+    const op = sent.find((item) => isSavedCopy(r.saved, item, page));
+    if (!op) continue;
+    r.versions.pages[id] = page.version;
+    return { op, id };
+  }
 }
 
 async function runOp(op: SyncOp): Promise<string | undefined> {
@@ -237,26 +288,38 @@ function syncRemote(): Promise<void> {
       }
       emit({ ...snapshot!, status: "Saving…", error: undefined });
       const created: Record<string, string> = {};
-      try {
-        for (const op of ops) {
+      const failed: { op: SyncOp; code: string; message: string }[] = [];
+      let stopped: string | undefined;
+      for (const op of ops) {
+        // The order lists every page, so it waits until the server has the same ones.
+        if (op.kind === "order" && failed.some(({ op: { kind } }) => kind === "create" || kind === "delete")) continue;
+        try {
           // New pages created earlier in this run already have their server ids.
-          const sent =
-            op.kind === "order" ? { ...op, ids: op.ids.map((id) => created[id] ?? id) } : op;
-          const id = await runOp(sent);
-          if (op.kind === "create" && id) created[op.localId] = id;
-          r.saved = applyOp(r.saved, sent, id);
+          const done = await saveOp(
+            op.kind === "order" ? { ...op, ids: op.ids.map((id) => created[id] ?? id) } : op,
+          );
+          if (op.kind === "create" && done.id) created[op.localId] = done.id;
+          r.saved = applyOp(r.saved, done.op, done.id);
+        } catch (err) {
+          const { status, code, message } = err as ApiError;
+          // No connection, signed out, or too many requests: the other changes would fail too.
+          if (!status || status === 401 || status === 429) {
+            stopped = message;
+            break;
+          }
+          failed.push({ op, code, message });
         }
-      } catch (err) {
+      }
+      renameCreated(created);
+      if (stopped || failed.length) {
         dirty = true;
-        renameCreated(created);
         emit({
           ...snapshot!,
           status: "Not saved",
-          error: conflictMessage(err as ApiError),
+          error: stopped ?? saveProblem(failed, r.saved, snapshot!.workspace!),
         });
-        break;
+        continue;
       }
-      renameCreated(created);
       dirty = r.again || planSync(r.saved, snapshot!.workspace!).length > 0;
       emit({ ...snapshot!, status: dirty ? "Saving…" : "All changes saved", error: undefined });
       if (dirty) r.again = true;

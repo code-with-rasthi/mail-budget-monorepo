@@ -2212,6 +2212,21 @@
   color: var(--dashboard-ink);
   overflow-wrap: anywhere;
 }
+/* At the bottom, for pages with buttons at the top. */
+.toast[data-placement="bottom-center"] {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  inline-size: max-content;
+  border-color: var(--dashboard-line);
+  color: var(--dashboard-ink);
+}
+.toast[data-placement="bottom-center"] p {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dashboard-ink);
+}
+.toast[data-placement="bottom-center"] .toastIcon { display: grid; }
 .toast small { display: block; font-size: 12px; font-weight: 400; color: var(--dashboard-muted); }
 .toast[data-placement="top-right"] .toastIcon {
   display: grid;

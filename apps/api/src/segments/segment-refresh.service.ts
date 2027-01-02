@@ -2,6 +2,7 @@ import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import type { Env } from '../config/env.js';
+import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
 import { Prisma } from '../generated/prisma/client.js';
 import {
   REFRESH_MS,
@@ -97,7 +98,7 @@ export class SegmentRefreshService {
         try {
           const outcome = await this.membership.calculationSlot(
             next.publicationId,
-            () => this.refresh(next.id),
+            () => this.refresh(next.id, next.publicationId),
           );
           if (outcome) result[outcome]++;
         } catch (error) {
@@ -129,11 +130,15 @@ export class SegmentRefreshService {
   }
 
   /** Null when another worker has the segment, or it is no longer due. */
-  private async refresh(id: string): Promise<'refreshed' | 'failed' | null> {
+  private async refresh(
+    id: string,
+    publicationId: string,
+  ): Promise<'refreshed' | 'failed' | null> {
     const started = Date.now();
     const claimed: { segment?: Claim } = {};
     try {
       const changes = await this.membership.transaction(async (tx) => {
+        await lockAutomationRegistryShared(tx, publicationId);
         const [segment] = await tx.$queryRaw<Claim[]>`
           SELECT g.id, g.publication_id AS "publicationId", g.type::text, g.rules, g.version,
             g.calculated_at AS "calculatedAt", g.recalculate_after AS "recalculateAfter",

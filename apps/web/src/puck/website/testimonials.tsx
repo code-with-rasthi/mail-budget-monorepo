@@ -24,6 +24,11 @@ import {
 import carouselStyles from "./website-blocks.module.css";
 import styles from "./testimonials.module.css";
 
+const onOff = [
+  { label: "On", value: true },
+  { label: "Off", value: false },
+];
+
 function TestimonialsWidget({
   items,
   theme,
@@ -160,37 +165,13 @@ export const testimonialComponents: Pick<
         objectFields: {
           visible: { type: "number", label: "Desktop testimonials", min: 1, max: 3 },
           mobileVisible: { type: "number", label: "Phone testimonials", min: 1, max: 2 },
-          gap: { type: "number", label: "Gap", min: 0, max: 80 },
-          arrows: {
-            type: "radio",
-            options: [
-              { label: "Show arrows", value: true },
-              { label: "Hide", value: false },
-            ],
-          },
-          dots: {
-            type: "radio",
-            options: [
-              { label: "Show dots", value: true },
-              { label: "Hide", value: false },
-            ],
-          },
-          autoplay: {
-            type: "radio",
-            options: [
-              { label: "Autoplay on", value: true },
-              { label: "Off", value: false },
-            ],
-          },
-          interval: { type: "number", label: "Autoplay interval (ms)", min: 1000, max: 60000 },
-          transition: { type: "number", label: "Transition (ms)", min: 0, max: 2000 },
-          loop: {
-            type: "radio",
-            options: [
-              { label: "Loop", value: true },
-              { label: "Stop at end", value: false },
-            ],
-          },
+          gap: { type: "number", label: "Space between cards", metadata: { unit: "px" }, min: 0, max: 80 },
+          arrows: { type: "radio", label: "Arrows", options: onOff },
+          dots: { type: "radio", label: "Dots", options: onOff },
+          autoplay: { type: "radio", label: "Play automatically", options: onOff },
+          interval: { type: "number", label: "Autoplay interval", metadata: { unit: "ms" }, min: 1000, max: 60000 },
+          transition: { type: "number", label: "Transition", metadata: { unit: "ms" }, min: 0, max: 2000 },
+          loop: { type: "radio", label: "Repeat", options: onOff },
         },
       },
       theme: {
@@ -199,27 +180,31 @@ export const testimonialComponents: Pick<
         objectFields: {
           variant: {
             type: "select",
-            label: "Variant",
+            label: "Layout",
             options: [
-              { label: "Centred quote", value: "centered" },
+              { label: "Centered quote", value: "centered" },
               { label: "Cards", value: "cards" },
             ],
           },
           align: {
             type: "select",
             label: "Alignment",
-            options: ["left", "center", "right"].map((value) => ({ label: value, value })),
+            options: [
+              { label: "Left", value: "left" },
+              { label: "Center", value: "center" },
+              { label: "Right", value: "right" },
+            ],
           },
           background: color("Card background"),
           borderColor: color("Card border"),
           borderWidth: { type: "number", label: "Border width", min: 0, max: 6 },
           radius: { type: "number", label: "Corners", min: 0, max: 80 },
           padding: { type: "number", label: "Card padding", min: 0, max: 80 },
-          quoteColor: color("Quote colour"),
+          quoteColor: color("Quote color"),
           quoteSize: { type: "number", label: "Quote font size", min: 12, max: 48 },
-          authorColor: color("Author colour"),
+          authorColor: color("Author color"),
           authorSize: { type: "number", label: "Author font size", min: 10, max: 30 },
-          roleColor: color("Role colour"),
+          roleColor: color("Role color"),
           roleSize: { type: "number", label: "Role font size", min: 10, max: 24 },
           imageSize: { type: "number", label: "Avatar size", min: 24, max: 120 },
           imageShape: {
@@ -230,14 +215,7 @@ export const testimonialComponents: Pick<
               { label: "Square", value: "square" },
             ],
           },
-          showQuoteMark: {
-            type: "radio",
-            label: "Decorative quotation mark",
-            options: [
-              { label: "Show", value: true },
-              { label: "Hide", value: false },
-            ],
-          },
+          showQuoteMark: { type: "radio", label: "Decorative quotation mark", options: onOff },
         },
       },
     },

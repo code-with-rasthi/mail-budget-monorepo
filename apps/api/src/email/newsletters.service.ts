@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import { Mailer } from '@nestjs/mail';
 import type { Membership } from '../access/access.decorators.js';
+import { hasPermission } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
@@ -30,7 +31,6 @@ import {
   insertSendRecipientsQuery,
   lockCampaignSegments,
 } from '../segments/campaign-audience.js';
-import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
 import { EmailConfig } from './email.config.js';
 import type { ScheduleInput } from './email.schemas.js';
 import {
@@ -50,14 +50,14 @@ import {
   WAITING_FOR_SEGMENTS,
 } from './send-state.js';
 import { SenderDomainsService, type Sender } from './sender-domains.service.js';
+import { siteAddress, websiteDomain } from './site-address.js';
 import {
-  escapeHtml,
   mailErrorMessage,
   maybeSent,
-  personalize,
   SubscriberMailer,
   type Recipient,
 } from './subscriber-mailer.js';
+import { refuseTests, testMessage } from './test-emails.js';
 
 const BATCH = 50;
 const LEASE_MS = 2 * 60_000;
@@ -65,10 +65,6 @@ const LEASE_MS = 2 * 60_000;
 const FAILURE_STREAK = 20;
 /** Sends worked on at once, so a long one doesn't hold up another that is due. */
 const MAX_PARALLEL = 5;
-/** Test emails to other people, so they can't be used to email strangers. */
-const TESTS_PER_HOUR = 30;
-const TESTS_PER_ADDRESS_PER_DAY = 20;
-const HOUR_MS = 60 * 60_000;
 
 type Tx = Prisma.TransactionClient;
 /** Paid readers get a paid post whole; the others get its opening. */
@@ -457,7 +453,21 @@ export class NewslettersService {
   /** Emails the current draft to the person asking, so they can check it in a real inbox. */
   async sendTest(m: Membership, postId: string) {
     const user = await this.testSender(m.userId);
-    const { from } = await this.emailTests(m, postId, [user]);
+    if (!user.emailVerifiedAt && !hasPermission(m.role, 'posts.publish')) {
+      throw apiError(
+        403,
+        'forbidden',
+        'Your role in this publication does not allow this',
+      );
+    }
+    const { from } = await this.emailTests(
+      m,
+      postId,
+      [user],
+      user.emailVerifiedAt
+        ? undefined
+        : () => this.allowTests(m, [user.email.toLowerCase()], false),
+    );
     return { to: user.email, from };
   }
 
@@ -465,6 +475,7 @@ export class NewslettersService {
   async sendTests(m: Membership, postId: string, to: string[]) {
     const user = await this.testSender(m.userId);
     const own = user.email.toLowerCase();
+    const verified = user.emailVerifiedAt !== null;
     const { from } = await this.emailTests(
       m,
       postId,
@@ -473,7 +484,8 @@ export class NewslettersService {
       () =>
         this.allowTests(
           m,
-          to.filter((email) => email !== own),
+          verified ? to.filter((email) => email !== own) : to,
+          verified,
         ),
     );
     return { to, from };
@@ -482,65 +494,32 @@ export class NewslettersService {
   private testSender(userId: string) {
     return this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { email: true, name: true },
+      select: { email: true, name: true, emailVerifiedAt: true },
     });
   }
 
-  /** Counts tests to other people against the limits, or refuses them all. */
-  private async allowTests(m: Membership, emails: string[]) {
+  /** Counts tests subject to the limits, or refuses them all. */
+  private async allowTests(m: Membership, emails: string[], verified: boolean) {
     if (!emails.length) return;
     const { publicationId } = m;
-    const ago = (ms: number) => new Date(Date.now() - ms);
     await publishLockTransaction(this.prisma, async (tx) => {
       await lockPublication(tx, publicationId);
-      const blocked = await tx.subscriber.findFirst({
-        where: {
-          publicationId,
-          email: { in: emails },
-          status: { in: ['BOUNCED', 'COMPLAINED', 'SUPPRESSED'] },
-        },
-        select: { email: true },
-      });
-      const blockedEmail =
-        blocked?.email ??
-        (
-          await tx.$queryRaw<{ email: string }[]>(
-            blockedEmailsQuery(publicationId, emails),
-          )
-        )[0]?.email;
-      if (blockedEmail)
+      const now = new Date();
+      const refusal = await refuseTests(tx, publicationId, emails.map((email) => ({ email, at: now })), now);
+      if (refusal)
         throw apiError(
-          409,
-          'address_blocked',
-          `${blockedEmail} can’t be emailed: it bounced, reported spam or is on your do-not-send list.`,
-        );
-      await tx.testEmail.deleteMany({
-        where: { createdAt: { lt: ago(24 * HOUR_MS) } },
-      });
-      const [recent, perAddress] = await Promise.all([
-        tx.testEmail.count({
-          where: { publicationId, createdAt: { gt: ago(HOUR_MS) } },
-        }),
-        tx.testEmail.groupBy({
-          by: ['email'],
-          where: { email: { in: emails } },
-          _count: true,
-        }),
-      ]);
-      if (
-        recent + emails.length > TESTS_PER_HOUR ||
-        perAddress.some((a) => a._count >= TESTS_PER_ADDRESS_PER_DAY)
-      )
-        throw apiError(
-          429,
-          'too_many_tests',
-          'You’ve sent a lot of test emails to other people. Try again later, or send the test to yourself.',
+          refusal.status,
+          refusal.code,
+          refusal.code === 'too_many_tests' && !verified
+            ? 'You’ve reached the limit for test emails. Try again later.'
+            : refusal.message,
         );
       await tx.testEmail.createMany({
         data: emails.map((email) => ({
           publicationId,
           userId: m.userId,
           email,
+          createdAt: now,
         })),
       });
     });
@@ -558,19 +537,9 @@ export class NewslettersService {
     const sender = await this.senders.senderFor(m.publicationId);
     const sent: string[] = [];
     for (const { email, name } of people) {
-      const firstName = name?.trim().split(/\s+/)[0] ?? null;
       try {
         await this.mailer.send({
-          from: { name: sender.name, address: sender.address },
-          ...(sender.replyTo ? { replyTo: sender.replyTo } : {}),
-          to: email,
-          subject: `[Test] ${personalize(rendered.subject, firstName, false)}`,
-          html: personalize(rendered.html, firstName, true).replaceAll(
-            '{{unsubscribe_url}}',
-            escapeHtml(
-              new URL('/unsubscribe?test=1', this.config.webOrigin).href,
-            ),
-          ),
+          ...testMessage(rendered, sender, { email, name }, this.config.webOrigin),
           retry: false,
         });
         sent.push(email);
@@ -1204,11 +1173,7 @@ export class NewslettersService {
             defaultTemplate: { select: { content: true } },
           },
         },
-        domains: {
-          where: { purpose: 'WEBSITE', status: 'VERIFIED' },
-          select: { hostname: true },
-          take: 1,
-        },
+        domains: websiteDomain,
       },
     });
     const assetIds = [
@@ -1241,11 +1206,9 @@ export class NewslettersService {
     }
     template ??= emailOf(publication.emailSettings?.defaultTemplate?.content);
 
-    const host =
-      publication.domains[0]?.hostname ??
-      `${publication.slug}.${this.siteDomain}`;
+    const siteUrl = siteAddress(publication, this.siteDomain);
     const postUrl = snapshot.publishOnWeb
-      ? `https://${host}/articles/${encodeURIComponent(snapshot.slug)}`
+      ? `${siteUrl}/articles/${encodeURIComponent(snapshot.slug)}`
       : null;
     const post: RenderPost = {
       id: postId,
@@ -1292,7 +1255,8 @@ export class NewslettersService {
           : null,
       postUrl,
       // Where a reader of an email-only post can start paying.
-      planUrl: `https://${host}/subscribe/plan`,
+      planUrl: `${siteUrl}/subscribe/plan`,
+      siteUrl,
       baseUrl: this.config.webOrigin,
     };
   }

@@ -391,6 +391,10 @@ export const WEBSITE_BLOCKS: {
     description: "Reference the site's global header or footer",
   },
 ];
+/** Article widgets show the article being read, so only the article layout offers them. */
+export function offeredWebsiteBlocks<Block extends { type: string }>(blocks: Block[], target: string) {
+  return target === "article-template" ? blocks : blocks.filter(({ type }) => !type.startsWith("Article"));
+}
 export function websiteStyle(type: WebsiteBlockType, patch: Partial<BlockStyle> = {}): BlockStyle {
   const kind = WEBSITE_BLOCKS.find((block) => block.type === type)!.kind;
   return {

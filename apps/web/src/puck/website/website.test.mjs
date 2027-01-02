@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import postcss from "postcss";
 import { BUTTON_ICONS, normalizeButtonIcon } from "./button-icons.ts";
 import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels.ts";
 import { adjustCrop, cropPixels, FULL_CROP, isFullCrop, readImageCrop, replaceImageSource } from "../shared/image-crop.ts";
@@ -9,7 +10,7 @@ import { pageMetadataText, pageSeo, sharingImageUrl } from "./page-seo.ts";
 import { deviceOverrides } from "../shared/responsive-style.ts";
 import { renderBody, renderDivider } from "../../content/render.ts";
 import { dividerPaint } from "../shared/divider.ts";
-import { WEBSITE_BLOCKS, websiteStyle } from "./model.ts";
+import { offeredWebsiteBlocks, WEBSITE_BLOCKS, websiteStyle } from "./model.ts";
 import { articleCardByline } from "./queries.ts";
 import { templateWebImage, websitePhotoLoading } from "../../lib/template-images.ts";
 import { archivePage as gridArchivePage } from "./archive.ts";
@@ -27,6 +28,7 @@ import {
   normalizeButtonIconStyle,
   buttonIconVariables,
   normalizeButtonHover,
+  buttonEdgeVariables,
   buttonHoverPresentation,
   subscribeButtonPresentation,
 } from "./button-style.ts";
@@ -118,6 +120,32 @@ test("inspector button presets update existing authored style properties without
   assert.equal(buttonVariant({ ...sized, ...buttonVariantPatch(sized, "Text") }), "Text");
   assert.equal(buttonHoverPresentation({ enabled: true, motion: "lift" }).attributes["data-button-hover"], "lift");
   assert.equal(buttonHoverPresentation({ enabled: true, motion: "invalid" }).attributes["data-button-hover"], "");
+});
+
+test("a website button's link covers the whole button, border included, on every device", () => {
+  const style = { ...websiteStyle("Button"), borderWidth: 1, borderBottomWidth: 6, borderLeftWidth: 4 };
+  assert.deepEqual(buttonEdgeVariables({ ...style, responsive: { mobile: { borderBottomWidth: 2 } } }), {
+    "--button-edge-desktop": "-1px -1px -6px -4px",
+    "--button-edge-tablet": "-1px -1px -6px -4px",
+    "--button-edge-mobile": "-1px -1px -2px -4px",
+  });
+  assert.deepEqual(buttonEdgeVariables(websiteStyle("Button")), {});
+
+  const rules = {};
+  postcss.parse(readFileSync(new URL("./website-blocks.module.css", import.meta.url), "utf8")).walkRules((rule) => {
+    const device = rule.parent.type === "atrule" ? rule.parent.params : "all";
+    rule.walkDecls(({ prop, value }) => { ((rules[rule.selector] ??= {})[device] ??= {})[prop] = value; });
+  });
+  const cover = rules[".buttonFrame > .button::after"];
+  assert.equal(cover?.all.position, "absolute");
+  assert.deepEqual(Object.values(cover).map(({ inset }) => inset),
+    ["desktop", "tablet", "mobile"].map((device) => `var(--button-edge-${device}, 0)`));
+  // These would make the link, not the button, the box that the click area fills.
+  for (const [selector, devices] of Object.entries(rules)) {
+    if (!/\.button(?::hover|:focus-visible)?$/.test(selector)) continue;
+    for (const declarations of Object.values(devices))
+      for (const prop of ["position", "filter", "transform", "translate"]) assert.equal(declarations[prop], undefined, selector);
+  }
 });
 
 test("site palette edits follow saved swatch sources across surfaces without changing authored paint", () => {
@@ -655,6 +683,7 @@ import {
   groupFormFields,
   defaultProcess,
   defaultProcessSteps,
+  formButtonPadding,
   normalizeFormTheme,
   normalizeProcess,
   validFormFields,
@@ -845,6 +874,20 @@ test("form appearance preserves stage-one defaults and normalizes authored style
   const progress = normalizeFormProgress({ mode: "segmented", placement: "below", thickness: 100 }, base);
   assert.equal(progress.placement, "below");
   assert.equal(progress.thickness, 18);
+});
+test("form buttons keep their saved shape until one of the four padding sides is changed", () => {
+  const button = (theme) => paddingShorthand(formButtonPadding(normalizeFormTheme(theme)));
+  const step = (theme, primary) => paddingShorthand(normalizeFormNavigation({ primary }, normalizeFormTheme(theme)).primary.sides);
+  assert.equal(button({}), "14px 21px 14px 21px");
+  assert.equal(button({ buttonPadding: 13 }), "13px 19.5px 13px 19.5px");
+  assert.equal(step({ buttonPadding: 13 }), "13px 19.5px 13px 19.5px");
+  assert.equal(step({}, { paddingX: 30, paddingY: 6 }), "6px 30px 6px 30px");
+  assert.equal(paddingShorthand(normalizeFormNavigation(undefined, defaultFormTheme).back.sides), "4px 0px 4px 0px");
+
+  const theme = { buttonPadding: 13, buttonSides: { paddingTop: 2, paddingRight: 30, paddingBottom: 8, paddingLeft: 900 } };
+  assert.equal(button(theme), "2px 30px 8px 80px");
+  assert.equal(step(theme), "2px 30px 8px 80px");
+  assert.equal(step(theme, { paddingX: 12 }), "2px 12px 8px 12px");
 });
 test("step headings are hidden by default and support independent title and description styles", () => {
   const defaults = normalizeFormStepHeading(undefined, defaultFormTheme);
@@ -1092,6 +1135,7 @@ import {
   resetPhoneMargin,
 } from "../shared/margin.ts";
 import {
+  paddingShorthand,
   changePadding,
   changePaddingUnit,
   paddingStyles,
@@ -1837,6 +1881,17 @@ test("inspector profiles distinguish widgets sharing the same editor icon", () =
   for (const key of ["background", "padding", "direction", "position", "typography"])
     assert.equal(controls("SitePart").has(key), false, `shared placement: ${key}`);
   assert.equal(controls("toString").size, 0);
+});
+
+test("article widgets are only offered while the article layout is edited", () => {
+  const offered = (target) => offeredWebsiteBlocks(WEBSITE_BLOCKS, target).map(({ type }) => type);
+  const article = [
+    "ArticleBreadcrumbs", "ArticleExcerpt", "ArticleAuthors", "ArticleShare", "ArticleByline",
+    "ArticleTitle", "ArticleMeta", "ArticleCover", "ArticleBody",
+  ];
+  assert.deepEqual(offered("article-template"), WEBSITE_BLOCKS.map(({ type }) => type));
+  for (const target of ["page:home", "part:header", "part:footer", "my-account", "sign-in-modal"])
+    assert.deepEqual(offered(target), WEBSITE_BLOCKS.map(({ type }) => type).filter((type) => !article.includes(type)));
 });
 
 test("website dividers keep their palette colors, independent line overrides and inside padding on reload", () => {
@@ -2659,4 +2714,61 @@ test("widget appearance normalizes invalid colours/lengths and rejects CSS injec
   assert.equal(form.inputSize, 8);
   assert.equal(form.buttonSize, 14);
   assert.equal(form.buttonColor, "#123456");
+});
+
+const websiteCatalog = ["aera", "cloudline", "forma", "logoipsum"].map((key) =>
+  JSON.parse(readFileSync(new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url), "utf8")));
+const catalogBlocks = (value) => value && typeof value === "object"
+  ? [...(value.props?.style ? [value] : []), ...Object.values(value).flatMap(catalogBlocks)] : [];
+
+test("no website text is under 12px, or 11px for short capital labels", () => {
+  for (const file of ["website-blocks", "team-carousel"]) {
+    postcss.parse(readFileSync(new URL(`./${file}.module.css`, import.meta.url), "utf8")).walkDecls("font-size", ({ value, parent }) => {
+      // The editor's own controls are not part of a website.
+      if (/\.(editPart|queryFields)\b/.test(parent.selector)) return;
+      const smallest = Number(value.match(/^(?:clamp\(|var\([^,]+, )?([\d.]+)px/)?.[1] ?? 12);
+      const capitals = parent.nodes.some(({ prop, value }) => prop === "text-transform" && value === "uppercase");
+      assert.ok(smallest >= (capitals ? 11 : 12), `${file}: ${parent.selector} is ${value}`);
+    });
+  }
+  for (const { key, website } of websiteCatalog) {
+    for (const { props } of catalogBlocks(website)) {
+      const { fontSize, responsive } = props.style;
+      const words = props.text ?? props.label ?? props.style.label ?? "";
+      const limit = words && words === words.toUpperCase() ? 11 : 12;
+      for (const size of [fontSize, responsive?.tablet?.fontSize, responsive?.mobile?.fontSize])
+        assert.ok(size === undefined || size >= limit, `${key}: ${props.name} is ${size}px`);
+    }
+  }
+});
+
+test("a crowded phone header keeps its menu button in reach", () => {
+  const css = postcss.parse(readFileSync(new URL("./website-blocks.module.css", import.meta.url), "utf8"));
+  const rules = [];
+  css.walkAtRules("container", (container) => {
+    if (/max-width:\s*620px/.test(container.params)) container.walkRules((rule) => rules.push(rule));
+  });
+  const declares = (selector, prop, value) => rules.some((rule) => rule.selector.includes(selector)
+    && rule.nodes.some((node) => node.prop === prop && node.value === value));
+  assert.ok(declares('.block:has(> .menu[data-layout="horizontal"])', "min-width", "min-content"));
+  assert.ok(declares(".buttonIcon + .buttonLabel", "flex-shrink", "1"));
+});
+
+test("the Logoipsum headline and the Aera photos stay clear of what is next to them", () => {
+  const find = (key, test) => catalogBlocks(websiteCatalog.find((entry) => entry.key === key).website).filter(({ props }) => test(props));
+  const [headline] = find("logoipsum", ({ name }) => name === "About the newsletter heading");
+  // The headline sits over the first of three columns, so it may use less than a third of the row.
+  assert.equal(headline.props.style.position, "absolute");
+  assert.ok(headline.props.style.widthMode !== "Fixed" && parseFloat(headline.props.style.right) > 66.6);
+
+  const [statement] = find("aera", ({ name }) => name === "About Aera");
+  const { content, style } = statement.props;
+  const photos = content.filter(({ props }) => props.style.cssClass === "aera-note-photo");
+  assert.equal(photos.length, 4);
+  for (const { props: { style: photo } } of photos) {
+    // The photos are tilted by up to 12 degrees, which makes them about 9px taller on each side.
+    const edge = parseFloat(photo.top ?? photo.bottom) + photo.height + 9;
+    assert.match(photo.top ?? photo.bottom, /px$/);
+    assert.ok(edge < (photo.top ? style.paddingTop : style.paddingBottom), `${edge}px`);
+  }
 });

@@ -128,7 +128,7 @@ export const cloudlineReaders = section(
                 text(
                   "readers-audience",
                   "Founders · Developers · Designers · Marketers · Creators",
-                  { align: "left", fontSize: 10, marginTop: 36 },
+                  { align: "left", fontSize: 12, marginTop: 36 },
                 ),
               ],
               {

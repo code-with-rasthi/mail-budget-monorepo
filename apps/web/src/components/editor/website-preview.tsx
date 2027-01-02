@@ -1,6 +1,7 @@
 "use client";
 import { WEBSITE_WIDTHS, type WebsiteDevice } from "@/puck/shared/responsive-style";
 import { deviceIcon, deviceLabel } from "./responsive-inspector";
+import { DialogClose, useOpenDialog } from "./editor-dialog";
 import { EditorIcon } from "./editor-icon";
 import { useEffect, useRef, useState } from "react";
 import { Render, type Data } from "@puckeditor/core";
@@ -136,15 +137,7 @@ export function WebsitePreview({
     });
     return () => cancelAnimationFrame(frame);
   }, [location, paywallWidth]);
-  useEffect(() => {
-    const previous = document.activeElement;
-    const element = dialog.current!;
-    element.showModal();
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
+  useOpenDialog(dialog);
   const previewData = (currentData.root.props as Partial<WebsiteRoot>)?.partOnly
     ? {
         ...currentData,
@@ -163,7 +156,7 @@ export function WebsitePreview({
     >
       <header className={styles.previewHeader}>
         <div>
-          <h2>Website preview</h2>
+          <h2 className={styles.dialogTitle}>Website preview</h2>
           <p>
             {currentArticle
               ? `${currentArticle.title} · ${currentArticlePath}`
@@ -224,15 +217,8 @@ export function WebsitePreview({
               <EditorIcon name={deviceIcon(item)} size={16} />
             </button>
           ))}
-          <button
-            type="button"
-            className={styles.closePreview}
-            aria-label="Close website preview"
-            onClick={onClose}
-          >
-            ×
-          </button>
         </div>
+        <DialogClose label="Close website preview" onClick={onClose} />
       </header>
       {accountPreview && <AccountPreviewSwitch value={accountPreview.state} onChange={accountPreview.onChange} />}
       {notice && (

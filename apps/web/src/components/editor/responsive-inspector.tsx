@@ -3,6 +3,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import type { BlockStyle } from "./mock-data";
 import { EditorIcon } from "./editor-icon";
 import { InspectorSection } from "./inspector-section";
+import { FIELDS_SHOWN_ELSEWHERE } from "./puck-field-values";
 import {
   RESPONSIVE_GROUPS,
   hasResponsiveOverride,
@@ -98,7 +99,7 @@ export function ResponsiveGroupControl({ group }: { group: ResponsiveGroup }) {
   );
 }
 
-// Widget-specific fields keep their native Puck editing/validation, grouped by purpose.
+// Widget-specific fields, grouped by purpose.
 const visual = new Set([
   "theme",
   "settings",
@@ -122,22 +123,10 @@ export function InspectorFields({ fields }: { fields: Partial<Record<string, Rea
   for (const [key, field] of Object.entries(fields)) {
     if (
       field == null ||
-      [
-        "name",
-        "style",
-        "anchor",
-        "cssClass",
-        "text",
-        "src",
-        "level",
-        "inlineContent",
-        "content",
-        "columnLayout",
-      ].includes(key)
+      FIELDS_SHOWN_ELSEWHERE.includes(key)
     )
       continue;
-    // Slot fields render through the Layers and canvas. Custom fields and
-    // native object/array fields continue using Puck's own editors.
+    // Slot fields render through the Layers and canvas. The rest use the panel's own controls (puck-fields.tsx).
     const title =
       key === "hover"
         ? "When the mouse is over it"

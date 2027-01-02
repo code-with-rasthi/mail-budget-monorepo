@@ -38,7 +38,7 @@ import { footerOverlapInsets, layoutSharedFooter } from "./site-part-layout";
 import { overlapLength } from "../shared/margin";
 import { carouselFieldVisible, carouselSettingVisible } from "../shared/inspector-controls";
 import { defaultArchive, archiveSearchOptions } from "./archive";
-import { sectionArticles, type ArticleDataSource } from "./article-source";
+import { articleSourceOptions, sectionArticles, type ArticleDataSource } from "./article-source";
 import styles from "./website-blocks.module.css";
 import { ArticleWidget } from "../../content/website-blocks";
 import { gridColumnStyles, websiteColumnTracks } from "../shared/grid";
@@ -47,7 +47,7 @@ import { resolveResponsiveStyle, WEBSITE_DEVICES } from "../shared/responsive-st
 import articleStyles from "../../content/article-header.module.css";
 import { builderComponents } from "./builder-config";
 import { WebsiteFormInspector } from "./form-inspector";
-import { LinkPicker } from "@/components/editor/link-picker";
+import { LinkField } from "@/components/editor/link-picker";
 import { MenuDestinationField } from "@/components/editor/menu-destination-field";
 import { InlineCopy } from "../../components/editor/inline-copy";
 import { EditorImage } from "../../components/editor/editor-image";
@@ -57,13 +57,13 @@ import { dividerPaint } from "../shared/divider";
 import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels";
 import { safeHex } from "./builder-model";
 import { ColorPicker } from "@/components/editor/color-picker";
-import { TextField } from "@/components/editor/style-inspector";
+import { Numeric, SelectField, TextField } from "@/components/editor/style-inspector";
 import { testimonialComponents } from "./testimonials";
 import { teamCarousel } from "./team-carousel";
 import { WebsiteLink } from "./website-link";
 import { WebsitePageFrame } from "./page-frame";
 import { resolveSiteBlockStyle, resolveSitePaint } from "./site-appearance";
-export { WEBSITE_BLOCKS, websiteStyle } from "./model";
+export { offeredWebsiteBlocks, WEBSITE_BLOCKS, websiteStyle } from "./model";
 export type { WebsiteProps, WebsiteBlockType } from "./model";
 export const safeLink = safeWebsiteLink;
 export function safeImage(url: string) {
@@ -83,14 +83,12 @@ const boolOptions = [
   { label: "Disabled", value: false },
 ];
 const articleDataSourceField: Fields<{ dataSource?: ArticleDataSource }>["dataSource"] = {
-  type: "select",
+  type: "custom",
   label: "Article collection",
-  options: [
-    { label: "Publication articles", value: "publication" },
-    { label: "Shared dummy articles", value: "shared-demo" },
-    { label: "Template demo articles", value: "demo" },
-    { label: "Archive placeholders", value: "placeholder" },
-  ],
+  render: ({ value, onChange }) => (
+    <SelectField label="Article collection" value={value ?? "publication"} options={articleSourceOptions(value)}
+      onChange={(source) => onChange(source as ArticleDataSource)} />
+  ),
 };
 const buttonHoverField = (
   allowIconColour = true,
@@ -129,81 +127,29 @@ const queryField: Fields<{ query: PostQuery }>["query"] = {
   label: "Article query",
   render: ({ value, onChange }) => (
     <div className={styles.queryFields}>
-      <label>
-        Source
-        <select
-          value={value.source}
-          onChange={(event) =>
-            onChange({
-              ...value,
-              source: event.target.value as PostQuery["source"],
-            })
-          }
-        >
-          <option value="latest">Latest articles</option>
-          <option value="featured">Featured articles</option>
-          <option value="related">Related to the current article</option>
-          <option value="manual">Manual selection</option>
-        </select>
-      </label>
-      <label>
-        Article count
-        <input
-          type="number"
-          min={1}
-          max={24}
-          value={value.count}
-          onChange={(event) =>
-            onChange({
-              ...value,
-              count: Math.max(1, Math.min(24, Number(event.target.value))),
-            })
-          }
-        />
-      </label>
+      <SelectField label="Articles to show" value={value.source}
+        options={[
+          { value: "latest", label: "Latest articles" },
+          { value: "featured", label: "Featured articles" },
+          { value: "related", label: "Related to the current article" },
+          { value: "manual", label: "Manual selection" },
+        ]}
+        onChange={(source) => onChange({ ...value, source: source as PostQuery["source"] })} />
+      <Numeric label="Article count" value={value.count} min={1} max={24}
+        onChange={(count) => onChange({ ...value, count })} />
       {value.source !== "manual" && (
-        <label>
-          Order
-          <select
-            value={value.order}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                order: event.target.value as PostQuery["order"],
-              })
-            }
-          >
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-          </select>
-        </label>
+        <SelectField label="Order" value={value.order}
+          options={[{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }]}
+          onChange={(order) => onChange({ ...value, order: order as PostQuery["order"] })} />
       )}
       {value.source !== "related" && (
-        <label>
-          Category
-          <input
-            placeholder="All categories"
-            value={value.category}
-            onChange={(event) => onChange({ ...value, category: event.target.value })}
-          />
-        </label>
+        <TextField label="Category" placeholder="All categories" value={value.category}
+          onChange={(category) => onChange({ ...value, category })} />
       )}
       {value.source === "manual" && (
-        <label>
-          Article IDs (comma separated)
-          <input
-            value={value.ids.join(", ")}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                ids: event.target.value
-                  .split(",")
-                  .map((id) => id.trim())
-                  .filter(Boolean),
-              })
-            }
-          />
-        </label>
+        <TextField label="Article IDs (comma separated)" value={value.ids.join(", ")}
+          onChange={(ids) =>
+            onChange({ ...value, ids: ids.split(",").map((id) => id.trim()).filter(Boolean) })} />
       )}
       {value.source === "related" && (
         <small>Shows articles in the same category first, then fills with other articles.</small>
@@ -305,7 +251,7 @@ function renderLayout(minEmptyHeight: number): Config<WebsiteProps>["components"
 const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
   root: {
     fields: {
-      title: { type: "text" },
+      title: { type: "text", label: "Page title" },
       contentWidth: {
         type: "number",
         label: "Shared content width",
@@ -344,7 +290,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         archivePage: {
           type: "select",
           label: "Article index",
-                  options: [
+          options: [
             { label: "Newsletter", value: "newsletter" },
             { label: "Journal", value: "journal" },
           ],
@@ -407,7 +353,8 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
         avatarSize: {
           type: "number",
-          label: "Avatar size (px)",
+          label: "Avatar size",
+          metadata: { unit: "px" },
           min: 20,
           max: 80,
         },
@@ -568,6 +515,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         ...copyFields,
         level: {
           type: "select",
+          label: "Heading level",
           options: HEADING_LEVEL_OPTIONS,
         },
       },
@@ -581,10 +529,10 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       fields: {
         ...copyFields,
         accentColor: {
-          type: "custom", label: "Bold / highlight colour",
+          type: "custom", label: "Bold / highlight color",
           render: ({ value, onChange }) => (
             <div>
-              <ColorPicker label="Bold / highlight colour" value={value ?? "#2370D5"} onChange={onChange} />
+              <ColorPicker label="Bold / highlight color" value={value ?? "#2370D5"} onChange={onChange} />
               {value && <button type="button" onClick={() => onChange(undefined)}>Reset</button>}
             </div>
           ),
@@ -653,7 +601,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         ...common,
         src: { type: "text" },
         href: { type: "custom", label: "Logo link", render: ({ value, onChange, readOnly }) =>
-          <LinkPicker label="Logo link" value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
+          <LinkField label="Logo link" value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
       },
       renderFields: renderExtra,
       defaultProps: websiteBlockDefaults.Logo,
@@ -699,8 +647,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           ),
         },
         iconOnly: {
-          type: "radio", label: "Display",
-          options: [{ label: "Show text", value: false }, { label: "Icon only", value: true }],
+          type: "radio", label: "Icon only", options: boolOptions,
         },
         ...buttonIconFields,
       },
@@ -752,6 +699,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
         layout: {
           type: "select",
+          label: "Direction",
           options: [
             { label: "Horizontal", value: "horizontal" },
             { label: "Vertical", value: "vertical" },
@@ -759,8 +707,9 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
         items: {
           type: "array",
+          label: "Links",
           arrayFields: {
-            label: { type: "text" },
+            label: { type: "text", label: "Text" },
             href: { type: "custom", label: "Goes to", render: (props) => <MenuDestinationField {...props} /> },
           },
           defaultItemProps: { label: "New link", href: "#home" },
@@ -783,7 +732,12 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
     SubscribeForm: {
       label: "Subscribe form",
       inline: true,
-      fields: { ...common, label: { type: "text" }, placeholder: { type: "text" }, compact: common.style },
+      fields: {
+        ...common,
+        label: { type: "text", label: "Button text" },
+        placeholder: { type: "text", label: "Placeholder" },
+        compact: common.style,
+      },
       renderFields: () => <WebsiteFormInspector />,
       defaultProps: websiteBlockDefaults.SubscribeForm,
       render: ({ placeholder, label, compact, icon, showIcon, hover, theme, layout, afterSubmit, font, ...props }) => (
@@ -823,7 +777,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             { label: "Archive grid (3 columns)", value: "archive-grid" },
           ],
         },
-        showMeta: { type: "radio", options: boolOptions },
+        showMeta: { type: "radio", label: "Show date and author", options: boolOptions },
         cardAppearance: {
           type: "select",
           label: "Card appearance",
@@ -833,7 +787,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             { label: "Image with text overlay", value: "overlay" },
           ],
         },
-        cardRadius: { type: "number", label: "Image radius", min: 0, max: 80 },
+        cardRadius: { type: "number", label: "Image corners", metadata: { unit: "px" }, min: 0, max: 80 },
         archive: {
           type: "object",
           label: "Archive layout",
@@ -865,39 +819,16 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
               label: "Load more button",
               options: boolOptions,
             },
-            showSearch: {
-              type: "custom",
-              label: "Enable search",
-              render: ({ value, onChange }) => (
-                <div className={styles.queryFields}>
-                  <select
-                    aria-label="Enable search"
-                    value={
-                      archiveSearchOptions({ showSearch: value }).enabled ? "enabled" : "disabled"
-                    }
-                    onChange={(event) => onChange(event.target.value === "enabled")}
-                  >
-                    <option value="enabled">Enabled</option>
-                    <option value="disabled">Disabled</option>
-                  </select>
-                </div>
-              ),
-            },
+            showSearch: { type: "radio", label: "Search", options: boolOptions },
             searchPlaceholder: {
               type: "custom",
               label: "Search placeholder",
               render: ({ value, onChange }) => (
-                <div className={styles.queryFields}>
-                  <input
-                    aria-label="Search placeholder"
-                    value={archiveSearchOptions({ searchPlaceholder: value }).placeholder}
-                    maxLength={120}
-                    onChange={(event) => onChange(event.target.value)}
-                  />
-                </div>
+                <TextField label="Search placeholder" value={archiveSearchOptions({ searchPlaceholder: value }).placeholder}
+                  onChange={(text) => onChange(text.slice(0, 120))} />
               ),
             },
-            gap: { type: "number", label: "Card spacing", min: 0, max: 80 },
+            gap: { type: "number", label: "Space between cards", metadata: { unit: "px" }, min: 0, max: 80 },
           },
         },
       },
@@ -955,6 +886,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         dataSource: articleDataSourceField,
         source: {
           type: "select",
+          label: "Slides",
           options: [
             { label: "Articles", value: "posts" },
             { label: "YouTube videos", value: "videos" },
@@ -964,26 +896,27 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         query: queryField,
         videos: {
           type: "array",
-          label: "Video items (demo URLs)",
+          label: "Videos",
           arrayFields: {
-            title: { type: "text" },
-            thumbnail: { type: "text" },
+            title: { type: "text", label: "Title" },
+            thumbnail: { type: "text", label: "Image URL" },
             url: { type: "text", label: "YouTube URL" },
-            date: { type: "text" },
-            duration: { type: "text" },
+            date: { type: "text", label: "Date" },
+            duration: { type: "text", label: "Length" },
           },
           defaultItemProps: demoVideos[0],
           getItemSummary: (item) => item.title,
         },
         settings: {
           type: "object",
-          label: "Carousel behaviour",
+          label: "Carousel settings",
           objectFields: {
             layout: {
               type: "select",
+              label: "Slide layout",
               options: [
                 { label: "Equal cards", value: "equal" },
-                { label: "Large centre card", value: "center" },
+                { label: "Large center card", value: "center" },
                 { label: "Curved story cards", value: "arc" },
               ],
             },
@@ -996,20 +929,22 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
                 { label: "Image reveal cards", value: "image-reveal" },
               ],
             },
-            autoplay: { type: "radio", options: boolOptions },
+            autoplay: { type: "radio", label: "Play automatically", options: boolOptions },
             interval: {
               type: "number",
-              label: "Autoplay interval (ms)",
+              label: "Autoplay interval",
+              metadata: { unit: "ms" },
               min: 1000,
               max: 60000,
             },
             transition: {
               type: "number",
-              label: "Transition (ms)",
+              label: "Transition",
+              metadata: { unit: "ms" },
               min: 0,
               max: 2000,
             },
-            loop: { type: "radio", options: boolOptions },
+            loop: { type: "radio", label: "Repeat", options: boolOptions },
             infinite: { type: "radio", label: "Infinite", options: boolOptions },
             slidesToMove: {
               type: "number",
@@ -1025,8 +960,8 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
               min: 1,
               max: 2,
             },
-            gap: { type: "number", min: 0, max: 80 },
-            cardRadius: { type: "number", min: 0, max: 80 },
+            gap: { type: "number", label: "Space between cards", metadata: { unit: "px" }, min: 0, max: 80 },
+            cardRadius: { type: "number", label: "Image corners", metadata: { unit: "px" }, min: 0, max: 80 },
             startingSlide: { type: "number", label: "Starting slide", min: 1 },
             slideAlignment: {
               type: "select",
@@ -1037,7 +972,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
                 { label: "Bottom", value: "bottom" },
               ],
             },
-            arrows: { type: "radio", options: boolOptions },
+            arrows: { type: "radio", label: "Arrows", options: boolOptions },
             arrowPlacement: {
               type: "select",
               label: "Arrow placement",
@@ -1046,7 +981,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
                 { label: "Top right", value: "top-right" },
               ],
             },
-            dots: { type: "radio", options: boolOptions },
+            dots: { type: "radio", label: "Dots", options: boolOptions },
           },
         },
         content: { type: "slot", allow: ["Container", "Slide"] },
@@ -1115,11 +1050,12 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         ...common,
         items: {
           type: "array",
+          label: "Links",
           arrayFields: {
-            label: { type: "text" },
+            label: { type: "text", label: "Name" },
             icon: { type: "text", label: "Icon URL" },
-            href: { type: "custom", label: "Link", render: ({ value, onChange, readOnly }) =>
-              <LinkPicker value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
+            href: { type: "custom", label: "Goes to", render: ({ value, onChange, readOnly }) =>
+              <LinkField label="Goes to" value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
           },
           defaultItemProps: {
             label: "Social profile",
@@ -1155,6 +1091,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         ...common,
         part: {
           type: "select",
+          label: "Shared part",
           options: [
             { label: "Global header", value: "header" },
             { label: "Global footer", value: "footer" },
@@ -1216,7 +1153,7 @@ function LinkButton({ icon, iconStyle, hover, ...props }: Parameters<Config<Webs
   const hidden = useHiddenLink();
   if (hidden({ label: props.style.label, href: props.style.url })) return <></>;
   return (
-    <BlockFrame {...props} buttonHover={hover} className={styles.buttonFrame}>
+    <BlockFrame {...props} button buttonHover={hover}>
       <WebsiteLink
         className={styles.button}
         href={props.style.url}
@@ -1242,7 +1179,7 @@ function AccountButton({
   const label = accountTier ? accountLabel?.trim() || "My account" : signInLabel?.trim() || "Sign in";
   const glyph = iconOnly && normalizeButtonIcon(icon) === "none" ? "person" : icon;
   return (
-    <BlockFrame {...props} buttonHover={hover} className={styles.buttonFrame}>
+    <BlockFrame {...props} button buttonHover={hover}>
       <WebsiteLink className={styles.button} editing={props.puck.isEditing}
         href={accountTier ? MY_ACCOUNT_PATH : SIGN_IN_MODAL_HREF} ariaLabel={iconOnly ? label : undefined}>
         <ButtonContent label={iconOnly ? "" : label} icon={glyph} iconStyle={iconStyle} />

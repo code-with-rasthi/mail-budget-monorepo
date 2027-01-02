@@ -457,7 +457,7 @@ const footerMenu = (id: string, title: string, items: { label: string; href: str
     [
       text(`${id}-title`, title, {
         align: "left",
-        fontSize: 10,
+        fontSize: 11,
         weight: "Bold",
         letterSpacing: 1,
         color: "#173953",
@@ -508,14 +508,14 @@ export const cloudlineFooter: TemplateData = {
                         {
                           align: "left",
                           color: "#173953",
-                          fontSize: 11,
+                          fontSize: 12,
                           lineHeight: 1.5,
                         },
                       ),
                       text("footer-subscribe-label", "Subscribe for Newsletters", {
                         align: "left",
                         color: "#173953",
-                        fontSize: 11,
+                        fontSize: 12,
                         weight: "Semibold",
                       }),
                       b(
@@ -557,7 +557,7 @@ export const cloudlineFooter: TemplateData = {
               gap: 0,
             }),
             text("footer-copyright", "© 2026 Your Publication. All rights reserved.", {
-              fontSize: 10,
+              fontSize: 12,
               align: "left",
               color: "#173953",
             }),

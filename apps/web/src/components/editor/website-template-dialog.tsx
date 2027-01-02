@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { WebsiteTemplate } from "@/puck/website/templates/template-model";
+import { EditorDialog } from "./editor-dialog";
 import styles from "./editor-shell.module.css";
 
 export function WebsiteTemplateDialog({
@@ -11,28 +12,10 @@ export function WebsiteTemplateDialog({
   onCreate: (name: string) => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(`${template.name} website`),
     [error, setError] = useState("");
-  useEffect(() => {
-    const previous = document.activeElement,
-      element = dialog.current!;
-    element.showModal();
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-    };
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      className={styles.pageDialog}
-      aria-labelledby="website-template-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
+    <EditorDialog title={`Create a website from ${template.name}`} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -46,7 +29,6 @@ export function WebsiteTemplateDialog({
           }
         }}
       >
-        <h2 id="website-template-title">Create a website from {template.name}</h2>
         <p>
           Your current website will be kept in Your websites. This starts an independent copy of the
           template’s default pages, header, footer and article layout.
@@ -54,7 +36,6 @@ export function WebsiteTemplateDialog({
         <label>
           Website name
           <input
-            autoFocus
             required
             maxLength={80}
             value={name}
@@ -63,15 +44,15 @@ export function WebsiteTemplateDialog({
         </label>
         <p>The original template stays unchanged. Copies are saved in this browser.</p>
         {error && <p role="alert">{error}</p>}
-        <div className={styles.dialogActions}>
+        <div className={styles.pageDialogActions}>
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" disabled={!name.trim()}>
+          <button type="submit" className={styles.pagePrimary} disabled={!name.trim()}>
             Create website copy
           </button>
         </div>
       </form>
-    </dialog>
+    </EditorDialog>
   );
 }

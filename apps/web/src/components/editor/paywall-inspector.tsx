@@ -2,6 +2,7 @@
 
 import { articlePaywall, isPaidSample, type ArticlePaywall, type PaywallCopy, type PaywallDesign, type PaywallVariant } from "@/puck/website/article-paywall";
 import { InspectorSection } from "./inspector-section";
+import { PaddingControl } from "./padding-control";
 import { ColorField, Numeric, RangeField, SegmentedField, TextField } from "./style-inspector";
 import switches from "./page-site-part-switches.module.css";
 import styles from "./editor-shell.module.css";
@@ -97,7 +98,7 @@ export function PaywallInspector({
           <ColorField label="Button background" value={design.buttonBackground} onChange={(buttonBackground) => editDesign({ buttonBackground })} />
           <ColorField label="Button text" value={design.buttonColor} onChange={(buttonColor) => editDesign({ buttonColor })} />
           <Numeric label="Button size" value={design.buttonSize} min={12} max={24} unit="px" onChange={(buttonSize) => editDesign({ buttonSize })} />
-          <RangeField label="Radius" value={design.buttonRadius ?? (free ? 24 : 12)} max={40} unit="px" onChange={(buttonRadius) => editDesign({ buttonRadius })} />
+          <RangeField label="Corners" value={design.buttonRadius ?? (free ? 24 : 12)} max={40} unit="px" onChange={(buttonRadius) => editDesign({ buttonRadius })} />
         </InspectorSection>
         <InspectorSection title="Content fade">
           <Toggle label="Fade and blur" checked={design.fade} onChange={(fade) => editDesign({ fade })} />
@@ -107,7 +108,7 @@ export function PaywallInspector({
           </>}
         </InspectorSection>
         <InspectorSection title="Spacing">
-          <RangeField label="Padding" value={design.padding} max={80} unit="px" onChange={(padding) => editDesign({ padding })} />
+          <PaddingControl value={design} pixelsOnly onChange={editDesign} />
           <RangeField label="Gap" value={design.gap} max={48} unit="px" onChange={(gap) => editDesign({ gap })} />
         </InspectorSection>
       </div>

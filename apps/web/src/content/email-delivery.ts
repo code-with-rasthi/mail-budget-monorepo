@@ -102,19 +102,36 @@ function missingDescriptions(design: NewsletterDesign) {
   return items;
 }
 
+/** A template's button that the writer hasn't linked yet. The email would send readers to the post instead. */
+function firstEmptyButton(nodes: unknown): { id: string; label: string } | undefined {
+  if (!Array.isArray(nodes)) return;
+  for (const { type, props } of nodes as { type: string; props: Record<string, unknown> }[]) {
+    if (type === "BodyButton" && !String(props.href ?? "").trim())
+      return { id: String(props.id), label: String(props.label ?? "").trim() || "Button" };
+    const slots = type === "BodyColumns" ? newsletterColumnSlots(props) : type === "BodyContainer" ? ["content"] : [];
+    for (const slot of slots) {
+      const found = firstEmptyButton(props[slot]);
+      if (found) return found;
+    }
+  }
+}
+
 export function reviewEmail(design: NewsletterDesign, article: ArticleDocument, publication?: EmailFooterPublication, baseUrl?: string) {
   const result = renderNewsletter(design.email, {
     article: { ...article, body: design.body, emailTemplate: design.email }, publication, baseUrl,
+    unsubscribeUrl: "{{unsubscribe_url}}", // the API fills this in, whatever the footer says
   });
   // Inspect the renderer's escaped output. This validates link addresses without requesting their destinations.
   const anchors = result.html.match(/<a\b[^>]*>/gi) ?? [];
   const linkIssues = result.issues.filter(({ message }) => /link|profile|unsubscribe url/i.test(message));
   const missingTargets = anchors.filter((tag) => !/\shref="[^"]+"/i.test(tag)).length;
-  const linkWarnings = linkIssues.length + missingTargets;
+  // A refused button has no address either, so count it once.
+  const linkWarnings = linkIssues.length || missingTargets;
   const pictures = missingDescriptions(design);
   const checks: DeliveryCheck[] = [
     linkWarnings ? {
-      kind: "links", tone: "warning", title: linkWarnings === 1 ? "One link needs attention" : `${linkWarnings} links need attention`,
+      // The API refuses every issue. It sends a link without an address: a button gets the post's own.
+      kind: "links", tone: linkIssues.length ? "blocking" : "warning", title: linkWarnings === 1 ? "One link needs attention" : `${linkWarnings} links need attention`,
       detail: linkIssues[0]?.message ?? "Add a valid destination to each link.",
       fix: { label: "Show me", blockId: linkIssues[0]?.blockId },
     } : {
@@ -135,6 +152,10 @@ export function reviewEmail(design: NewsletterDesign, article: ArticleDocument, 
       kind: "pictures", tone: "pass", title: "Every picture has a description", detail: "Helps readers who cannot see pictures.",
     },
   ];
+  const emptyButton = missingTargets && !linkIssues.length ? firstEmptyButton(design.body.content) : undefined;
+  if (emptyButton) {
+    checks[0] = { ...checks[0], detail: `“${emptyButton.label}” has no link.`, fix: { label: "Show me", blockId: emptyButton.id } };
+  }
   const layoutIssue = result.issues.find((issue) => !linkIssues.includes(issue));
   const unsubscribe = hasUnsubscribe(visibleEmailBlocks(design.email));
   if (!unsubscribe || layoutIssue) {

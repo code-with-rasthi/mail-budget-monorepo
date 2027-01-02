@@ -5,9 +5,11 @@ import {
   Numeric, SegmentedField, SelectField, TextField,
 } from "../components/editor/style-inspector";
 import { LinkField } from "../components/editor/link-picker";
+import { PaddingControl } from "../components/editor/padding-control";
 import { ImageInput } from "../components/editor/website-image-input";
 import { DeviceDropdown, ResponsiveInspectorContext } from "../components/editor/responsive-inspector";
 import { replaceImageSource } from "../puck/shared/image-crop";
+import { paddingSummary } from "../puck/shared/padding";
 import { changeResponsiveStyle, hasResponsiveOverride, resetResponsiveStyle, type WebsiteDevice } from "../puck/shared/responsive-style";
 import type { BodyProps, BodyStyle, PostImageFrame } from "./model";
 import { normalizedBodyStyle } from "./render";
@@ -96,15 +98,15 @@ export function BodyImageInspector({
             onChange={(shadow) => changeFrame({ shadow: shadow as PostImageFrame["shadow"] })} />
         </Disclosure>
       )}
-      <Disclosure title="Layout" summary={style.padding + " px padding"}>
-        <SegmentedField label="Align" value={style.align}
+      <Disclosure title="Layout" summary={paddingSummary(style)}>
+        <SegmentedField label="Alignment" value={style.align}
           options={[
             { value: "left", label: "Left", icon: "align-left" },
             { value: "center", label: "Center", icon: "align-center" },
             { value: "right", label: "Right", icon: "align-right" },
           ]}
           onChange={(align) => changeStyle({ align: align as BodyStyle["align"] })} />
-        <Numeric label="Padding" value={style.padding} max={80} unit="px" onChange={(padding) => changeStyle({ padding })} />
+        <PaddingControl value={style} email onChange={changeStyle} />
       </Disclosure>
       <Disclosure title="Background" summary={style.background === "transparent" ? "None" : "Color"}>
         <SelectField label="Fill" value={style.background === "transparent" ? "Transparent" : "Solid"}

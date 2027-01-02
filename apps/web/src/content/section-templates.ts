@@ -22,11 +22,11 @@ const reading = "/templates/forma/publication-coffee.png";
 const print = "/templates/forma/publication-magazine.png";
 const copy = emailStyle({ padding: 0, paddingBottom: 10, background: "transparent", lineHeight: 1.5 });
 
-const heading = (id: string, text: string): EmailBlock => ({
-  type: "EmailHeading", props: { id, name: "Heading", text, style: { ...copy, fontSize: 24, weight: "Bold" } },
+const heading = (id: string, text: string, paddingTop = 0): EmailBlock => ({
+  type: "EmailHeading", props: { id, name: "Heading", text, style: { ...copy, fontSize: 24, weight: "Bold", paddingTop, paddingBottom: 12 } },
 });
-const story = (id: string): EmailBlock[] => [
-  heading(id + "-title", "Your story goes here"),
+const story = (id: string, gapAbove = 0): EmailBlock[] => [
+  heading(id + "-title", "Your story goes here", gapAbove),
   { type: "EmailText", props: { id: id + "-copy", name: "Story text", text: "Share an idea, a recent discovery, or something your readers can try.", style: copy } },
 ];
 
@@ -35,7 +35,7 @@ export const newsletterSectionTemplates: NewsletterSectionTemplate[] = [
   { id: "color-header", name: "Color header", category: "Header", section: formaNewsletterTemplate.email.content[0], images: ["/templates/email/forma/masthead.png"] },
   {
     id: "picture-story", name: "Big picture", category: "Story", images: [room],
-    section: emailSection("picture-story", "Big picture", [banner("story-image", room, "An ocean-view room"), ...story("story")], { padding: 24 }),
+    section: emailSection("picture-story", "Big picture", [banner("story-image", room, "An ocean-view room"), ...story("story", 14)], { padding: 24 }),
   },
   {
     id: "side-story", name: "Side by side", category: "Story", images: [reading],

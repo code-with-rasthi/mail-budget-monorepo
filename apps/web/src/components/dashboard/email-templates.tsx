@@ -14,6 +14,7 @@ import {
   type EmailTemplateSummary as EmailTemplate,
 } from "@/dashboard/email-templates-api";
 import { api } from "@/lib/api";
+import { siteUrl } from "@/lib/publication";
 import { EmailPreview } from "../editor/email-preview";
 import { EmailTemplateThumbnail } from "./email-template-thumbnail";
 import { formatPostDate } from "./posts";
@@ -103,6 +104,7 @@ function EmailTemplateCard({ template, publication, children }: {
           article={article}
           templatePreview
           publication={identity}
+          linkUrl={publication && siteUrl(publication.slug)}
           onClose={() => setShowPreview(false)}
         />
       )}

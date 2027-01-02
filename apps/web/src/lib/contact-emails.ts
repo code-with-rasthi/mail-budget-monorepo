@@ -6,11 +6,19 @@ export function receiverTokenFromHash(hash: string): string {
   return /^[A-Za-z0-9_.-]{20,200}$/.test(token) ? token : "";
 }
 
-/** Presses the button of an emailed link, without a sign-in. */
-export async function sendReceiverLink(action: "confirm" | "stop", token: string) {
+const routes = {
+  confirm: "form-receivers/confirm",
+  stop: "form-receivers/stop",
+  /** A visitor asked for emails in a form that starts an automation. */
+  emails: "automation-confirmations",
+};
+export type EmailLinkAction = keyof typeof routes;
+
+/** Presses the button of an emailed link, without a sign-in and without cookies. */
+export async function sendReceiverLink(action: EmailLinkAction, token: string) {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/v1/public/form-receivers/${action}`, {
+    response = await fetch(`${API_URL}/v1/public/${routes[action]}`, {
       method: "POST",
       credentials: "omit",
       referrerPolicy: "no-referrer",

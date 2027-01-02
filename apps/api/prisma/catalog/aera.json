@@ -2381,11 +2381,15 @@
                   "columns": 2,
                   "styleVersion": 2,
                   "maxWidth": 1440,
-                  "paddingTop": 96,
-                  "paddingBottom": 96,
+                  "paddingTop": 148,
+                  "paddingBottom": 148,
                   "paddingLeft": 40,
                   "paddingRight": 40,
                   "responsive": {
+                    "tablet": {
+                      "paddingTop": 96,
+                      "paddingBottom": 96
+                    },
                     "mobile": {
                       "paddingLeft": 20,
                       "paddingRight": 20,
@@ -2482,7 +2486,7 @@
                         },
                         "cssClass": "aera-note-photo",
                         "position": "absolute",
-                        "top": "9%",
+                        "top": "32px",
                         "left": "17%",
                         "hideTablet": true,
                         "hideMobile": true
@@ -2533,7 +2537,7 @@
                         },
                         "cssClass": "aera-note-photo",
                         "position": "absolute",
-                        "top": "7%",
+                        "top": "22px",
                         "left": "77%",
                         "hideTablet": true,
                         "hideMobile": true
@@ -2584,7 +2588,7 @@
                         },
                         "cssClass": "aera-note-photo",
                         "position": "absolute",
-                        "top": "66%",
+                        "bottom": "34px",
                         "left": "7%",
                         "hideTablet": true,
                         "hideMobile": true
@@ -2635,7 +2639,7 @@
                         },
                         "cssClass": "aera-note-photo",
                         "position": "absolute",
-                        "top": "76%",
+                        "bottom": "22px",
                         "left": "82%",
                         "hideTablet": true,
                         "hideMobile": true
@@ -10802,5 +10806,5 @@
       }
     }
   },
-  "version": 6
+  "version": 7
 }

@@ -1,14 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { articlePaywall } from "../../puck/website/article-paywall.ts";
+import { articlePaywall, paywallPadding } from "../../puck/website/article-paywall.ts";
+import { paddingShorthand } from "../../puck/shared/padding.ts";
 import { ACCOUNT_PANEL, MY_ACCOUNT } from "./my-account-model.ts";
 import { publicationEditorHref, publicationEditorTarget } from "../../lib/editor-routes.ts";
 import { openPanels } from "./phone-panels.ts";
 import {
-  defaultSignInModal, normalizeSignInModal, restoreBrowserSignInModal, saveSignInModal,
+  defaultModalAppearance, defaultSignInModal, modalAppearance, normalizeSignInModal, restoreBrowserSignInModal, saveSignInModal,
   signInModalFromHeader, signInModalWorkspaceKey, SIGN_IN_FORM,
 } from "./sign-in-modal-model.ts";
-import { readFileSync as readLogoipsumAsset } from "node:fs";
+import { readFileSync, readFileSync as readLogoipsumAsset } from "node:fs";
+import ts from "typescript";
+import { FIELDS_SHOWN_ELSEWHERE, isOnOff, switchedOn } from "./puck-field-values.ts";
+import { articleSourceOptions } from "../../puck/website/article-source.ts";
 import { logoipsumTemplate } from "../../puck/website/templates/logoipsum/template.ts";
 import { avenueTemplate } from "../../puck/website/templates/avenue/template.ts";
 import { dailyEditTemplate } from "../../puck/website/templates/daily-edit/template.ts";
@@ -96,6 +100,10 @@ test("editor query identifies the publication and requested page separately from
   const href = publicationEditorHref(publicationId, pageId);
   assert.deepEqual(publicationEditorTarget(new URLSearchParams(href.split("?")[1])), { publicationId, pageId });
   assert.deepEqual(publicationEditorTarget(new URLSearchParams({ publication: publicationId, page: "unknown" })), { publicationId, pageId: undefined });
+  // A link from the publish warning also names the block to open, which may be in the shared header or footer.
+  const toBlock = new URLSearchParams(publicationEditorHref(publicationId, undefined, "part:footer#copyright").split("?")[1]);
+  assert.deepEqual(publicationEditorTarget(toBlock), { publicationId, pageId: undefined });
+  assert.equal(toBlock.get("goto"), "part:footer#copyright");
   assert.equal(publicationEditorTarget(new URLSearchParams({ local: "1", publication: publicationId })), null);
   assert.equal(publicationEditorTarget(new URLSearchParams("publication=unknown")), null);
 });
@@ -394,10 +402,13 @@ test("Website archive restores owned changes and preserves the active website on
   assert.equal(memory.get(WEBSITE_COPIES_KEY), "broken");
   assert.equal(activated, false);
 });
+import { readFileSync as readSource } from "node:fs";
+import postcss from "postcss";
 import {
   canvasDropAxis,
   canvasHandlePosition,
   canvasInsertionIndex,
+  clickedWidgetPlace,
   layerIndex,
   planElementDrop,
   planLayerDrop,
@@ -419,6 +430,38 @@ test("Canvas insertions respect column allowlists and reject unknown or stale de
     ["Text", ROOT_ZONE, 100],
   ])
     assert.equal(planElementDrop(data, dragConfig, type, zone, index), null);
+});
+
+test("a clicked widget goes after the selected block, and never below the page footer", () => {
+  const part = (part) => ({ type: "SitePart", props: { id: part, part } });
+  const text = (id) => ({ type: "Text", props: { id } });
+  const page = [part("header"), text("a"), text("b"), part("footer")];
+  assert.deepEqual(clickedWidgetPlace(page), { zone: ROOT_ZONE, index: 3 });
+  assert.deepEqual(clickedWidgetPlace(page, { zone: ROOT_ZONE, index: 1 }), { zone: ROOT_ZONE, index: 2 });
+  assert.deepEqual(clickedWidgetPlace(page, { zone: ROOT_ZONE, index: 3 }), { zone: ROOT_ZONE, index: 3 });
+  assert.deepEqual(clickedWidgetPlace(page, { zone: "box:content", index: 3 }), { zone: "box:content", index: 4 });
+  // No footer on this page, and nothing at all on this one.
+  assert.deepEqual(clickedWidgetPlace(page.slice(0, 3)), { zone: ROOT_ZONE, index: 3 });
+  assert.deepEqual(clickedWidgetPlace([]), { zone: ROOT_ZONE, index: 0 });
+});
+
+test("both editors share one block menu, and one place for the canvas buttons", () => {
+  const source = (path) => readSource(new URL(path, import.meta.url), "utf8");
+  const post = source("../../content/newsletter-workspace.tsx");
+  for (const editor of [source("./editor-shell.tsx"), post]) {
+    assert.match(editor, /<BlockActions/);
+    assert.doesNotMatch(editor, /[↑↓]/);
+  }
+  // Web and Email take the same frame, so changing the view moves nothing.
+  assert.match(post, /\$\{shell\.emailShell\}/);
+  assert.match(post, /footer=\{viewSwitch\}/);
+  assert.doesNotMatch(post, /workspaceFooter/);
+});
+
+test("a widget name only breaks between words", () => {
+  postcss.parse(readSource(new URL("./editor-shell.module.css", import.meta.url), "utf8"))
+    .walkRules(/\.elementCard/, (rule) => rule.walkDecls(/^(overflow-wrap|word-break|hyphens)$/, (decl) =>
+      assert.fail(`${rule.selector} { ${decl} }`)));
 });
 
 test("stacked post blocks use pointer height even when CSS reports the default flex direction", () => {
@@ -1049,6 +1092,19 @@ test("legacy article templates and partial paywall designs use defaults and pres
   assert.equal(settings.design.fade, false);
   assert.equal(settings.design.fadeHeight, defaults.design.fadeHeight);
   assert.deepEqual(settings.paid, defaults.paid);
+});
+
+test("the sign-in pop-up and paywall start from their one padding number and keep each side that is changed", () => {
+  assert.deepEqual(modalAppearance({ padding: 20 }), { ...defaultModalAppearance, padding: 20 });
+  assert.equal(paddingShorthand(modalAppearance({ padding: 20 })), "20px 20px 20px 20px");
+  const modal = defaultSignInModal();
+  modal.root.props.appearance = { ...defaultModalAppearance, padding: 20, paddingTop: 0, paddingLeft: 200 };
+  const saved = normalizeSignInModal(JSON.parse(JSON.stringify(modal))).root.props.appearance;
+  assert.equal(paddingShorthand(saved), "0px 20px 20px 80px");
+
+  assert.equal(paywallPadding(articlePaywall().design), "24px min(24px, 8cqi) 24px min(24px, 8cqi)");
+  const { design } = articlePaywall({ design: { padding: 30, paddingBottom: 6, paddingRight: 50 } });
+  assert.equal(paywallPadding(design), "30px min(50px, 8cqi) 6px min(30px, 8cqi)");
 });
 
 test("the website saves modal edits with its shared settings and keeps them through header undo", async () => {
@@ -2957,6 +3013,60 @@ test("wider screens keep the settings beside the canvas and their own side panel
   assert.deepEqual(openPanels(false, "settings", false), { side: false, settings: true });
 });
 
+/** The settings a widget lists in the panel, read from its source because tests can't load .tsx. */
+function widgetFields(file) {
+  const source = ts.createSourceFile(file, readFileSync(new URL(file, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found = [];
+  const text = (node) => (ts.isStringLiteral(node) ? node.text : undefined);
+  (function visit(node, inList) {
+    if (ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.initializer)) {
+      const name = node.name.getText(source);
+      const own = Object.fromEntries(node.initializer.properties.filter(ts.isPropertyAssignment)
+        .map((property) => [property.name.getText(source), text(property.initializer)]));
+      if (["text", "textarea", "number", "select", "radio", "array", "object"].includes(own.type))
+        if (inList || !FIELDS_SHOWN_ELSEWHERE.includes(name)) found.push({ name: `${file} ${name}`, label: own.label });
+      if (name === "arrayFields" || name === "objectFields") inList = true;
+    }
+    ts.forEachChild(node, (child) => visit(child, inList));
+  })(source, false);
+  return found;
+}
+
+test("every widget setting has a plain label", () => {
+  const files = ["config", "builder-config", "testimonials", "team-carousel"].map((file) => `../../puck/website/${file}.tsx`);
+  for (const file of files)
+    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), "utf8"), /<(input|select|textarea)\s+aria-label/,
+      `${file} has a setting whose label can't be seen`);
+  const fields = files.flatMap(widgetFields);
+  assert.ok(fields.length > 80, `only ${fields.length} settings found`);
+  for (const { name, label } of fields) {
+    assert.match(label ?? "", /^[A-Z]/, `${name} shows its code name`);
+    assert.doesNotMatch(label, /colour|radius|demo|dummy|\(px\)|\(ms\)/i, name);
+  }
+});
+
+test("on/off settings are switches that show what the widget does", () => {
+  assert.equal(isOnOff([{ value: true }, { value: false }]), true);
+  assert.equal(isOnOff([{ value: 400 }, { value: 700 }]), false);
+  const defaults = { showDate: true, archive: { showSearch: true }, settings: { infinite: false } };
+  // Older pages have no value for a newer setting.
+  assert.equal(switchedOn(undefined, defaults, "showDate"), true);
+  assert.equal(switchedOn(undefined, defaults, "archive.showSearch"), true);
+  assert.equal(switchedOn(undefined, defaults, "settings.infinite"), false);
+  assert.equal(switchedOn(false, defaults, "archive.showSearch"), false);
+  assert.equal(switchedOn(undefined, undefined, "missing.setting"), false);
+  const panel = readFileSync(new URL("./style-inspector.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(panel, /"(Enabled|Disabled|Shown|Hidden)", "(Enabled|Disabled|Shown|Hidden)"/);
+});
+
+test("sample articles are offered only where a page already uses them", () => {
+  assert.deepEqual(articleSourceOptions().map(({ label }) => label), ["Your articles"]);
+  assert.deepEqual(articleSourceOptions("publication").map(({ label }) => label), ["Your articles"]);
+  for (const source of ["shared-demo", "demo", "placeholder"])
+    assert.deepEqual(articleSourceOptions(source), [
+      { label: "Your articles", value: "publication" }, { label: "Sample articles", value: source },
+    ]);
+});
 
 test("Noma applies six pages with independently editable archives and shared parts", async () => {
   const { nomaTemplate } = await import("../../puck/website/templates/noma/template.ts");

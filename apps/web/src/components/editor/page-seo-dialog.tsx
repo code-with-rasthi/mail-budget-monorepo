@@ -1,13 +1,15 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { pageMetadataText, sharingImageUrl, type PageSeo } from "@/puck/website/page-seo";
 import { api } from "@/lib/api";
 import { siteUrl, type ApiPublication } from "@/lib/publication";
+import { EditorDialog } from "./editor-dialog";
 import { EditorIcon } from "./editor-icon";
 import { ImageReplacementDialog } from "./website-image-input";
 import switchStyles from "./page-site-part-switches.module.css";
+import shell from "./editor-shell.module.css";
 import styles from "./page-seo-dialog.module.css";
 
 export function PageSeoDialog({ value, pageName, path, publicationId, onSave, onClose }: {
@@ -18,20 +20,10 @@ export function PageSeoDialog({ value, pageName, path, publicationId, onSave, on
   onSave: (value: PageSeo) => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState("");
   const [publication, setPublication] = useState<Pick<ApiPublication, "slug" | "name" | "description">>();
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
-  useEffect(() => {
-    const element = dialog.current!;
-    const opener = document.activeElement;
-    element.showModal();
-    return () => {
-      element.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, []);
   useEffect(() => {
     if (!publicationId) return;
     let cancelled = false;
@@ -51,23 +43,16 @@ export function PageSeoDialog({ value, pageName, path, publicationId, onSave, on
   const descriptionLength = draft.seoDescription.length;
   const previewPath = domain ? domain + (path === "/" ? "" : path) : path;
   return <>
-    <dialog ref={dialog} className={styles.dialog}
-      aria-labelledby="page-seo-title"
-      onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <EditorDialog title="Google and sharing" subtitle="How this page looks outside your site." className={styles.dialog} onClose={onClose}>
       <form onSubmit={(event) => {
         event.preventDefault();
         onSave({ ...draft, seoTitle: draft.seoTitle.trim(), seoDescription: description, sharingImageUrl: previewImage ?? "" });
       }}>
-        <header className={styles.heading}>
-          <h2 id="page-seo-title">Google and sharing</h2>
-          <p>How this page looks outside your site.</p>
-          <button className={styles.close} type="button" aria-label="Close Google and sharing" onClick={onClose}>×</button>
-        </header>
         <div className={styles.grid}>
           <div className={styles.fields}>
             <label>
               Title
-              <input autoFocus value={draft.seoTitle} maxLength={200}
+              <input value={draft.seoTitle} maxLength={200}
                 placeholder={path === "/" ? publication?.name ?? pageName : pageName}
                 onChange={(event) => setDraft({ ...draft, seoTitle: event.target.value })} />
             </label>
@@ -108,12 +93,12 @@ export function PageSeoDialog({ value, pageName, path, publicationId, onSave, on
             {error && <p role="alert" className={styles.error}>{error}</p>}
           </div>
         </div>
-        <div className={styles.actions}>
+        <div className={shell.pageDialogActions}>
           <button type="button" onClick={onClose}>Cancel</button>
-          <button type="submit" className={styles.save}>Save</button>
+          <button type="submit" className={shell.pagePrimary}>Save</button>
         </div>
       </form>
-    </dialog>
+    </EditorDialog>
     {imagePickerOpen && (
       <ImageReplacementDialog
         src={previewImage ?? ""}

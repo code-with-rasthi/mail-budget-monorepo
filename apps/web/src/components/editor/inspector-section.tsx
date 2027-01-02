@@ -41,6 +41,25 @@ export function InspectorSection({
   );
 }
 
+/** The "···" menu of the selected block. An item without a handler is switched off. */
+export function BlockActions({ onMoveUp, onMoveDown, onDuplicate, onDelete }: {
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+}) {
+  return (
+    <div className={styles.blockActions} role="group" aria-label="Selected block actions">
+      <button type="button" disabled={!onMoveUp} onClick={onMoveUp}><EditorIcon name="move-up" size={15} /> Move up</button>
+      <button type="button" disabled={!onMoveDown} onClick={onMoveDown}><EditorIcon name="move-down" size={15} /> Move down</button>
+      <button type="button" disabled={!onDuplicate} onClick={onDuplicate}><EditorIcon name="duplicate" size={15} /> Duplicate</button>
+      <button type="button" disabled={!onDelete} onClick={onDelete} className={styles.deleteBlock}>
+        <EditorIcon name="delete" size={15} /> Delete
+      </button>
+    </div>
+  );
+}
+
 export function InspectorHeader({
   title,
   subtitle,

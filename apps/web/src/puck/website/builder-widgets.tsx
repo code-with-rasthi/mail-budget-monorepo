@@ -8,9 +8,11 @@ import { buttonHoverPresentation, type ButtonHoverStyle } from "./button-style";
 import { BlockFrame } from "./widgets";
 import { useSiteAppearance, useWebsiteEnvironment } from "./environment";
 import { resolveSitePaint, SITE_FONTS, siteFontStack, type SiteFont } from "./site-appearance";
+import { paddingShorthand } from "../shared/padding";
 import { InlineCopy } from "../../components/editor/inline-copy";
 import {
   customHtmlDocument,
+  formButtonPadding,
   normalizeFormTheme,
   normalizeProcess,
   safeHex,
@@ -186,14 +188,17 @@ export function FormWidget({
   const stepIntroId = `${props.id}-step-intro`;
   const stepTitle = heading.showTitle ? currentStep?.title.trim() : undefined;
   const stepDescription = heading.showDescription ? currentStep?.description?.trim() : undefined;
-  const variables = Object.fromEntries(
-    Object.entries(t)
-      .filter(([, value]) => typeof value !== "string" || /^#/.test(value))
-      .map(([key, value]) => [
-        `--form-${key}`,
-        typeof value === "number" && key !== "labelWeight" ? `${value}px` : value,
-      ]),
-  );
+  const variables = {
+    ...Object.fromEntries(
+      Object.entries(t)
+        .filter(([, value]) => typeof value === "number" || (typeof value === "string" && /^#/.test(value)))
+        .map(([key, value]) => [
+          `--form-${key}`,
+          typeof value === "number" && key !== "labelWeight" ? `${value}px` : value,
+        ]),
+    ),
+    "--form-button-space": paddingShorthand(formButtonPadding(t)),
+  };
   const change = (id: string, value: FormValue) => {
     attemptKey.current = "";
     setValues((current) => ({ ...current, [id]: value }));

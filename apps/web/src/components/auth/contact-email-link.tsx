@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import type { ApiError } from "@/lib/api";
-import { receiverTokenFromHash, sendReceiverLink } from "@/lib/contact-emails";
+import { receiverTokenFromHash, sendReceiverLink, type EmailLinkAction } from "@/lib/contact-emails";
 import { AuthHeading, FormAlert, Loading, SubmitButton } from "./shell";
 import s from "./auth.module.css";
 
@@ -25,10 +25,20 @@ const WORDS = {
     doneText: () => "The publication can see that you stopped them.",
     broken: "Open the link from the email again, or ask the publication to remove your address.",
   },
+  emails: {
+    title: "Get the emails you asked for?",
+    text: "Someone filled in a form with your email address and asked for these emails. If that was not you, just close this page.",
+    button: "Confirm",
+    busy: "Confirming…",
+    done: "You’re all set",
+    doneText: () => "Your email is on its way.",
+    // The API does not say which of these it is, on purpose.
+    broken: "It is invalid or has expired. A link works once, for 30 minutes. Fill in the form again to get a new one.",
+  },
 };
 
 /** The page behind a link in an email. Opening it changes nothing; pressing the button does. */
-export function ContactEmailLink({ action }: { action: "confirm" | "stop" }) {
+export function ContactEmailLink({ action }: { action: EmailLinkAction }) {
   const words = WORDS[action];
   // null until the link has been read in the browser; "" when it can't be used.
   const [token, setToken] = useState<string | null>(null);

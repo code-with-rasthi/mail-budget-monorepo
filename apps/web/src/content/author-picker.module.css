@@ -35,9 +35,6 @@
   font-size: 11px;
   color: #7c8aa4;
 }
-.manager {
-  font-family: var(--font-geist-sans), Arial, sans-serif;
-}
 .manager textarea {
   width: 100%;
   min-height: 80px;

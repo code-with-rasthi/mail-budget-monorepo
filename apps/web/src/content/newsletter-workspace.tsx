@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Puck, createUsePuck, type ComponentData, type Config, type Data, type PuckApi } from "@puckeditor/core";
 import { createPortal } from "react-dom";
 import {
@@ -22,6 +22,7 @@ import { MissingReplyNote } from "./missing-reply-note";
 import { PostEmailNote } from "./post-email-note";
 import { publishWarning, sendWarning, type PublishWarning, type SampleTarget } from "./sample-content";
 import { SampleContentDialog } from "./sample-content-dialog";
+import { UnsavedChangesDialog } from "./unsaved-changes-dialog";
 import type { AuthorProfile } from "./model";
 import {
   changeContent,
@@ -31,7 +32,9 @@ import {
   deliveryActions,
   loadRemoteCategories,
   flushRemotePost,
+  leaveWithoutSaving,
   publishRemotePost,
+  saveConflictCopy,
   saveRemoteCampaignAudience,
   refreshRemotePost,
   saveRemoteAuthor,
@@ -60,6 +63,7 @@ import {
 import { NewsletterCanvasContext, useArticleBodyHost, type WebArticleLayout } from "./canvas";
 import { ArticleHeaderContext, EmailArticleContext, EmailBodyMountContext, EmailFooterContext } from "./email-context";
 import { BodyInspector } from "./body-inspector";
+import { BodyButtonInspector } from "./body-button-inspector";
 import { BodyImageInspector } from "./body-image-inspector";
 import { useWorkspace } from "../components/editor/workspace-store";
 import { loadArticleWebsite, loadRemoteWorkspace, type RemoteLoad } from "../components/editor/remote-workspace";
@@ -68,14 +72,15 @@ import { EmailPreview } from "../components/editor/email-preview";
 import { EditorLoading } from "../components/editor/editor-loading";
 import type { ArticleHeaderField, ArticleHeaderFieldStyle, EmailDetails, EmailHeaderImage, NewsletterData, NewsletterProps } from "../puck/newsletter/model";
 import { EmailHeaderFieldInspector } from "./email-header-field-inspector";
+import { pressesEmailLayout, showCanvasBlock } from "./canvas-blocks";
 import { EmailMastheadInspector, HeaderBoxControls, type MastheadPanel } from "./email-masthead-inspector";
-import { defaultEmailMasthead, emailHeaderBanner, existingEmailMasthead, headerPhotoPatch, isPlainMasthead, MASTHEAD_PHOTOS, postHeaderSection, readEmailMasthead, visibleEmailBlocks, type EmailMasthead } from "../puck/newsletter/masthead";
+import { defaultEmailMasthead, emailHeaderBanner, existingEmailMasthead, headerPhotoPatch, isPlainMasthead, MASTHEAD_PHOTOS, postHeaderSection, readEmailMasthead, selectsPostHeader, visibleEmailBlocks, type EmailMasthead } from "../puck/newsletter/masthead";
 import mastheadStyles from "./email-masthead.module.css";
 import { ARTICLE_HEADER_FIELDS, emailArticleHeader, emailArticleSections, emailHeaderFieldStyle } from "../puck/newsletter/article-header";
 import { api, ApiError, type Me } from "@/lib/api";
 import { siteUrl, type ApiPublication } from "@/lib/publication";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
-import { openWelcomeDesign, type WelcomeDesign, type WelcomeSettings } from "./welcome-email";
+import { openWelcomeDesign, type WelcomeSettings } from "./welcome-email";
 import { initialNewsletter } from "../puck/newsletter/document";
 import { banner, bindPostHeader, postHeaderLayout, postSections, setPostHeaderVisible } from "../puck/newsletter/post-sections";
 import { EMAIL_SECTION_TYPES, hasUnsubscribe, postWidgets } from "../puck/newsletter/widgets";
@@ -113,9 +118,10 @@ import {
 } from "../components/editor/editor-sidebar";
 import { useEditorPanels } from "../components/editor/phone-panels";
 import { EditorIcon, type IconName } from "../components/editor/editor-icon";
-import { ColorField, StyleInspector } from "../components/editor/style-inspector";
+import { ColorField, Disclosure, StyleInspector } from "../components/editor/style-inspector";
+import { EmailButtonMargin } from "../components/editor/email-button-margin";
 import { InspectorGroup, PaletteColors } from "../components/editor/site-appearance-controls";
-import { InspectorHeader } from "../components/editor/inspector-section";
+import { BlockActions, InspectorHeader } from "../components/editor/inspector-section";
 import { FontField, fontsInDocument, UsedFontsContext } from "../components/editor/font-picker";
 import { LinkSiteContext } from "../components/editor/link-picker";
 import { defaultEmailPalette, EMAIL_FONTS, isEmailFont, readEmailAppearance } from "../puck/newsletter/email-appearance";
@@ -288,6 +294,12 @@ export function ContentEditor() {
   const [goTo, setGoTo] = useState<SampleTarget | null>(() =>
     typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("goto"),
   );
+  // Where the person was going when the latest changes couldn't be saved. Once they are, it opens.
+  const [leaving, setLeaving] = useState("");
+  const unsaved = !!state?.error || !!state?.saving;
+  useEffect(() => {
+    if (leaving && !unsaved) window.location.assign(leaving);
+  }, [leaving, unsaved]);
   // Keep the Send button true while the email waits or goes out.
   const emailState = remote?.email?.state;
   useEffect(() => {
@@ -380,6 +392,8 @@ export function ContentEditor() {
   const currentSelection: Selection = template
     ? { kind: "template", id: template.id }
     : { kind: "post", id: record.id };
+  const siteHref = publicationSlug && siteUrl(publicationSlug);
+  const postHref = siteHref && siteHref + "/articles/" + encodeURIComponent(record.draft.slug);
   const article = withArticleAuthors(
     template
       ? {
@@ -391,9 +405,9 @@ export function ContentEditor() {
         }
       : {
           ...record.draft,
-          ...(remote?.live && !remote.changesNotLive && publicationSlug &&
+          ...(remote?.live && !remote.changesNotLive && postHref &&
               remoteSite?.state === "ready" && remoteSite.published && record.draft.publishOnWeb
-            ? { publicHref: siteUrl(publicationSlug) + "/articles/" + encodeURIComponent(record.draft.slug) }
+            ? { publicHref: postHref }
             : {}),
         },
     library.authors,
@@ -438,13 +452,16 @@ export function ContentEditor() {
       });
     });
   }
+  /** Saves first, and stays here when that doesn't work. */
+  function leave(href: string) {
+    void flushRemotePost().then((saved) => saved ? window.location.assign(href) : setLeaving(href));
+  }
+  const documentHref = (next: Selection) => next.kind === "post"
+    ? postEditorHref(remote!.publicationId, next.id)
+    : "/content?" + new URLSearchParams({ publication: remote!.publicationId, template: next.id });
   function choose(next: Selection) {
     if (remote) {
-      if (selectionKey(next) === selectionKey(currentSelection)) return;
-      const href = next.kind === "post"
-        ? postEditorHref(remote.publicationId, next.id)
-        : "/content?" + new URLSearchParams({ publication: remote.publicationId, template: next.id });
-      void flushRemotePost().then(() => window.location.assign(href));
+      if (selectionKey(next) !== selectionKey(currentSelection)) leave(documentHref(next));
       return;
     }
     changeContent((current) => ({
@@ -463,7 +480,7 @@ export function ContentEditor() {
     if (remote) {
       setMessage("");
       createRemotePost(starter, id)
-        .then((postId) => window.location.assign(postEditorHref(remote.publicationId, postId)))
+        .then((postId) => leave(postEditorHref(remote.publicationId, postId)))
         .catch((error: Error) => setMessage(error.message));
       return;
     }
@@ -677,6 +694,9 @@ export function ContentEditor() {
           saveLabel={state.status}
           saving={state.saving}
           error={state.error ?? (remote ? undefined : workspaceState?.error)}
+          conflict={state.conflict}
+          onLeave={leave}
+          onKeepCopy={() => void saveConflictCopy().then((copy) => window.location.assign(documentHref(copy)), () => {})}
           message={message}
           writable={state.writable}
           onDesign={(value) => act(() => updateDesign(value))}
@@ -709,6 +729,17 @@ export function ContentEditor() {
           onWent={() => setGoTo(null)}
         />
       </NewsletterDocument>
+      {leaving && unsaved && (
+        <UnsavedChangesDialog
+          problem={state.error ?? "Saving your latest changes…"}
+          conflict={state.conflict}
+          onSave={() => state.conflict
+            ? saveConflictCopy().then(() => window.location.assign(leaving), () => {})
+            : flushRemotePost()}
+          onLeave={() => leaveWithoutSaving(leaving)}
+          onClose={() => setLeaving("")}
+        />
+      )}
       {sampleWarning && (
         <SampleContentDialog
           items={sampleWarning.items}
@@ -774,6 +805,7 @@ export function ContentEditor() {
           templatePreview={preview.templatePreview}
           showFirstNameSample={!preview.templatePreview}
           publication={remote?.emailPublication}
+          linkUrl={preview.templatePreview || record.draft.publishOnWeb === false ? siteHref : postHref}
           onClose={() => setPreview(null)}
           onFixHeader={preview.onFixHeader}
           onSendTest={preview.onSendTest}
@@ -811,6 +843,11 @@ type PostEditorProps = {
   onDesign: (design: NewsletterDesign) => void;
   onArticle: (patch: Partial<ArticleDocument>) => void;
   onChoose: (selection: Selection) => void;
+  /** Leaves for another page once everything is saved. */
+  onLeave: (href: string) => void;
+  /** Someone else saved first: these changes can only be kept as a copy. */
+  conflict?: boolean;
+  onKeepCopy: () => void;
   onStart: () => void;
   onUse: (design: NewsletterDesign, id?: string) => void;
   onEdit: (template: SavedNewsletterTemplate) => void;
@@ -827,7 +864,18 @@ type PostEditorProps = {
   goTo: SampleTarget | null;
   onWent: () => void;
 };
+/** What the email-only builder is called, for the welcome email or an email of an automation. */
+type WelcomeLabels = {
+  back: string;
+  trail: [string, string];
+  start: string;
+  save: string;
+  name: string;
+};
 type WelcomeMode = {
+  labels: WelcomeLabels;
+  /** Shown in place of the document list, to go to another email. */
+  picker?: ReactNode;
   publicationId: string;
   siteOrigin: string;
   publication: EmailFooterPublication;
@@ -862,6 +910,7 @@ export function WelcomeEmailEditor({ publicationId, starter }: { publicationId: 
   const href = welcomeEmailSettingsHref(publicationId);
   const [loaded, setLoaded] = useState<{ publication: ApiPublication; settings: WelcomeSettings }>();
   const [error, setError] = useState("");
+  const revision = useRef<number>(undefined);
   useEffect(() => {
     let active = true;
     Promise.all([api<ApiPublication>(path), api<WelcomeSettings>(path + "/welcome-email/design")])
@@ -891,17 +940,30 @@ export function WelcomeEmailEditor({ publicationId, starter }: { publicationId: 
       <Link href={href}>View welcome email templates</Link>
     </main>
   );
-  return <WelcomeWorkspace path={path + "/welcome-email/design"} href={href} design={design} {...loaded} />;
+  return (
+    <WelcomeWorkspace href={href} design={design} publication={loaded.publication} labels={welcomeLabels}
+      save={async (value) => {
+        const result = await api<WelcomeSettings>(path + "/welcome-email/design", {
+          method: "PUT",
+          body: { revision: revision.current ?? loaded.settings.revision, design: { ...value, starter: design.starter } },
+        });
+        revision.current = result.revision;
+      }} />
+  );
 }
+const welcomeLabels: WelcomeLabels = {
+  back: "Back to welcome email settings", trail: ["Settings", "Welcome email"], start: "Start your welcome email",
+  save: "Save welcome email", name: "Welcome email",
+};
 
-function WelcomeWorkspace({ path, href, publication, settings, design }: {
-  path: string;
+export function WelcomeWorkspace({ href, publication, design, labels, picker, save: saveDesign }: {
   href: string;
   publication: ApiPublication;
-  settings: WelcomeSettings;
-  design: WelcomeDesign;
+  design: NewsletterDesign;
+  labels: WelcomeLabels;
+  picker?: (canLeave: () => boolean) => ReactNode;
+  save: (design: NewsletterDesign) => Promise<void>;
 }) {
-  const [revision, setRevision] = useState(settings.revision);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -932,11 +994,7 @@ function WelcomeWorkspace({ path, href, publication, settings, design }: {
     setSaving(true);
     setError("");
     try {
-      const result = await api<WelcomeSettings>(path, {
-        method: "PUT",
-        body: { revision, design: { ...value, starter: design.starter } },
-      });
-      setRevision(result.revision);
+      await saveDesign(value);
       if (savingEdit === edits.current) {
         setDirty(false);
         setSaved(true);
@@ -944,12 +1002,13 @@ function WelcomeWorkspace({ path, href, publication, settings, design }: {
     } catch (problem) {
       setError(problem instanceof ApiError
         ? problem.fieldErrors[0]?.message ?? problem.message
-        : problem instanceof Error ? problem.message : "Couldn’t save the welcome email.");
+        : problem instanceof Error ? problem.message : "Couldn’t save the email.");
     } finally {
       setSaving(false);
     }
   }
 
+  const canLeave = () => !saving && (!dirty || window.confirm("Leave without saving changes to this email?"));
   return (
     <>
       <NewsletterDocument scope="layout" config={emailEditorConfig as Config}
@@ -961,23 +1020,25 @@ function WelcomeWorkspace({ path, href, publication, settings, design }: {
             publication: emailPublication,
             href,
             saving,
-            canLeave: () => !saving && (!dirty || window.confirm("Leave without saving changes to the welcome email?")),
+            canLeave,
+            labels,
+            picker: picker?.(canLeave),
           }}
           contentSession={{ data: design.body, ui: {} }}
           onBodyChange={markEdited}
           view="email"
           design={design}
           article={article}
-          saveLabel={saving ? "Saving…" : saved ? "Welcome email saved" : dirty ? "Unsaved changes" : "Welcome email"}
+          saveLabel={saving ? "Saving…" : saved ? labels.name + " saved" : dirty ? "Unsaved changes" : labels.name}
           error={error}
-          message={saved ? "Welcome email saved." : ""}
+          message={saved ? labels.name + " saved." : ""}
           writable
           onPreview={(_, value, actions) => setPreview({ ...value, onFixHeader: actions?.onFixHeader })}
           onPrimary={(value) => void save(value)}
         />
       </NewsletterDocument>
       {preview && <EmailPreview data={preview.email} welcomeBody={preview.body}
-        publication={emailPublication} onClose={() => setPreview(undefined)} onFixHeader={preview.onFixHeader} />}
+        publication={emailPublication} linkUrl={siteUrl(publication.slug)} onClose={() => setPreview(undefined)} onFixHeader={preview.onFixHeader} />}
     </>
   );
 }
@@ -1042,8 +1103,7 @@ function NewsletterSurface({
         <div
           data-editor-drag-scope="layout"
           onPointerDownCapture={(event) => {
-            if (event.target instanceof Element &&
-                event.target.closest("[data-editor-drag-scope]") === event.currentTarget) {
+            if (event.target instanceof Element && pressesEmailLayout(event.target, event.currentTarget, scope)) {
               const key = event.target.closest<HTMLElement>("[data-email-header-field]")?.dataset.emailHeaderField;
               setHeaderField(ARTICLE_HEADER_FIELDS.find((field) => field.key === key)?.key ?? null);
               setScope("layout");
@@ -1105,6 +1165,11 @@ function EmailLayerSection({
       {hasChildren && open && children}
     </li>
   );
+}
+
+function revealBlock(id: string) {
+  // Once the selection, and any view it opened, have rendered.
+  setTimeout(() => showCanvasBlock(document, id), 100);
 }
 
 function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutControls }) {
@@ -1219,8 +1284,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const selectedId = selectedItem?.props.id;
   const selectedBanner = layout && selectedId && selectedItem?.type === "EmailImage"
     ? selectedItem as Extract<NewsletterData["content"][number], { type: "EmailImage" }> : undefined;
-  const selectedHeader = layout && headerVisible && (selectedId === headerId || selectedId === openingBanner?.banner.props.id)
-    ? headerSection : undefined;
+  const selectedHeader = layout && headerVisible && selectsPostHeader(current.email, selectedId) ? headerSection : undefined;
   const mastheadTarget = primaryHeader ? sections.header :
     selectedBanner?.props.masthead ? selectedBanner :
     layout && selectedId && (selectedId === openingBanner?.banner.props.id || selectedId === openingBanner?.parentId)
@@ -1267,6 +1331,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     setMastheadFocus(postEmail && target === headerId ? { panel: "header" } : panel ? { panel } : undefined);
     if (target) {
       emailApi.dispatch({ type: "setUi", ui: { itemSelector: emailApi.getSelectorForId(target), field: { focus: null } }, recordHistory: false });
+      revealBlock(target);
       return;
     }
     const photo = MASTHEAD_PHOTOS[0];
@@ -1516,9 +1581,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       const editor = layoutSelector ? emailApi : bodyApi;
       focusEditor(layoutSelector ? "layout" : "content");
       editor.dispatch({ type: "setUi", ui: { itemSelector: target, field: { focus: null } }, recordHistory: false });
-      requestAnimationFrame(() => {
-        canvasViewport.current?.querySelector(`[data-budgetly-block-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
-      });
+      revealBlock(id);
     } else {
       clearSelection();
       if (check.kind === "layout") showPanel("elements");
@@ -1562,6 +1625,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             type: "setUi",
             ui: { itemSelector: editor.getSelectorForId(layer.id), field: { focus: null } },
           });
+          revealBlock(layer.id);
         }}
         expandedItems={layout && !props.welcome
           ? { ...Object.fromEntries(content.filter((item) => item.type === "EmailSection").map((item) => [item.props.id, true])), ...ui.itemExpanded }
@@ -1584,68 +1648,20 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       type: "setUi",
       ui: { itemSelector: item ? emailApi.getSelectorForId(item.props.id) : null },
     });
+    if (item) revealBlock(item.props.id);
   }
   const isBodyMarker = selectedItem?.type === "EmailArticleBody";
+  const moveSelected = ({ index, zone }: { index: number; zone: string }, by: 1 | -1) =>
+    dispatch({ type: "reorder", sourceIndex: index, destinationIndex: index + by, destinationZone: zone });
   const actions = (
-    <div className={shell.blockActions} aria-label="Selected block actions">
-      <button
-        disabled={!props.writable || !selector || selector.index === 0}
-        aria-label="Move block up"
-        onClick={() =>
-          selector &&
-          dispatch({
-            type: "reorder",
-            sourceIndex: selector.index,
-            destinationIndex: selector.index - 1,
-            destinationZone: selector.zone,
-          })
-        }
-      >
-        ↑
-      </button>
-      <button
-        disabled={!props.writable || !selector || selector.index === siblings.length - 1}
-        aria-label="Move block down"
-        onClick={() =>
-          selector &&
-          dispatch({
-            type: "reorder",
-            sourceIndex: selector.index,
-            destinationIndex: selector.index + 1,
-            destinationZone: selector.zone,
-          })
-        }
-      >
-        ↓
-      </button>
-      <button
-        disabled={!props.writable || isBodyMarker}
-        onClick={() =>
-          selector &&
-          dispatch({
-            type: "duplicate",
-            sourceZone: selector.zone,
-            sourceIndex: selector.index,
-          })
-        }
-      >
-        Duplicate
-      </button>
-      <button
-        disabled={!props.writable || isBodyMarker}
-        className={shell.deleteAction}
-        onClick={() =>
-          selector &&
-          dispatch({
-            type: "remove",
-            zone: selector.zone,
-            index: selector.index,
-          })
-        }
-      >
-        Delete
-      </button>
-    </div>
+    <BlockActions
+      onMoveUp={props.writable && selector && selector.index > 0 ? () => moveSelected(selector, -1) : undefined}
+      onMoveDown={props.writable && selector && selector.index < siblings.length - 1 ? () => moveSelected(selector, 1) : undefined}
+      onDuplicate={props.writable && selector && !isBodyMarker
+        ? () => dispatch({ type: "duplicate", sourceZone: selector.zone, sourceIndex: selector.index }) : undefined}
+      onDelete={props.writable && selector && !isBodyMarker
+        ? () => dispatch({ type: "remove", zone: selector.zone, index: selector.index }) : undefined}
+    />
   );
   const columnPicker =
     selectedItem && ["BodyColumns", "EmailColumns"].includes(selectedItem.type) ? (
@@ -1779,12 +1795,12 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const saved = /\bsaved\b/i.test(props.saveLabel) && !props.error && !/^not /i.test(props.saveLabel);
   const saveStatus = (
     <span className={shell.workspaceStatus} data-saved={saved || undefined} title={props.saveLabel} role="status">
-      {!web && saved ? <EditorIcon name="cloud-check" size={15} /> : <span className={shell.previewDot} />}
-      <span>{!web && saved ? "Saved" : props.saveLabel}</span>
+      {saved ? <EditorIcon name="cloud-check" size={15} /> : <span className={shell.previewDot} />}
+      <span>{saved ? "Saved" : props.saveLabel}</span>
     </span>
   );
   const viewSwitch = !props.welcome && (
-    <div className={web ? styles.paneSwitch : styles.railViews} role="group" aria-label="Post view">
+    <div className={styles.railViews} role="group" aria-label="Post view">
       {(["web", "email"] as const).map((view) => (
         <button type="button" key={view} aria-pressed={props.view === view}
           onClick={() => {
@@ -1797,7 +1813,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             if (view === "email" && canvasDevice === "tablet") setCanvasDevice("desktop");
             props.onView(view);
           }}>
-          {!web && <EditorIcon name={view === "email" ? "mail" : "globe"} size={17} />}
+          <EditorIcon name={view === "email" ? "mail" : "globe"} size={17} />
           {view === "email" ? "Email" : "Web"}
         </button>
       ))}
@@ -1828,7 +1844,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
         </>
       ) : (
         <>
-          <h2>{props.welcome ? "Start your welcome email" : "Start your newsletter"}</h2>
+          <h2>{props.welcome?.labels.start ?? "Start your newsletter"}</h2>
           <p>Add a text block, image or columns.</p>
           <button type="button" onClick={() => insert("BodyText")}>＋ Add text</button>
         </>
@@ -1851,14 +1867,14 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       emptyBody,
     }}>
         <div
-          className={`${shell.shell} ${styles.newsletterShell} ${!web ? shell.emailShell : ""} ${!panels.phone && !panels.open.side ? shell.panelCollapsed : ""}`}
+          className={`${shell.shell} ${styles.newsletterShell} ${shell.emailShell} ${!panels.phone && !panels.open.side ? shell.panelCollapsed : ""}`}
           data-phone-panel={panels.phonePanel}
         >
           <Link
             href={props.welcome?.href ?? (props.remote ? backHref(props.remote) : "/")}
             className={shell.homeButton}
             aria-label={
-              props.welcome ? "Back to welcome email settings" : props.remote
+              props.welcome ? props.welcome.labels.back : props.remote
                 ? props.remote.postId
                   ? "Back to your posts"
                   : "Back to your email templates"
@@ -1872,12 +1888,13 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               const remote = props.remote;
               if (!remote) return;
               event.preventDefault();
-              void flushRemotePost().finally(() => window.location.assign(backHref(remote)));
+              props.onLeave(backHref(remote));
             }}
           >
             <EditorIcon name="home" size={18} />
           </Link>
           <header className={shell.header}>
+            {props.welcome?.picker && <div className={shell.templatePicker}>{props.welcome.picker}</div>}
             {!props.welcome && <div className={shell.templatePicker}>
               <select
                 aria-label="Newsletter document"
@@ -1915,9 +1932,9 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               <EditorIcon name="panel" size={18} />
             </button>
             <div className={shell.headerBreadcrumb}>
-              <span>{props.welcome ? "Settings" : "Newsletter"}</span>
+              <span>{props.welcome?.labels.trail[0] ?? "Newsletter"}</span>
               <span>/</span>
-              <span>{props.welcome ? "Welcome email" : props.template ? "Template" : "Post"}</span>
+              <span>{props.welcome ? props.welcome.labels.trail[1] : props.template ? "Template" : "Post"}</span>
               <span>/</span>
               <span>{title}</span>
             </div>
@@ -1948,7 +1965,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               }
               onClick={() => props.onPrimary(current)}
             >
-              {props.welcome ? props.welcome.saving ? "Saving…" : "Save welcome email" : props.template
+              {props.welcome ? props.welcome.saving ? "Saving…" : props.welcome.labels.save : props.template
                 ? "Save template"
                 : props.remote
                   ? props.remote.viewOnly
@@ -1964,7 +1981,9 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                     ? "Update locally"
                     : "Publish locally"}
             </button>}
-            {canSend && <button type="button" className={emailPlanned ? styles.publishAlongsideDelivery : shell.publishButton} disabled={props.openingDelivery}
+            {canSend && <button type="button" className={emailPlanned ? styles.publishAlongsideDelivery : shell.publishButton}
+              // Turning it off would lose the keyboard's place, which the Send window gives back when it closes.
+              aria-disabled={props.openingDelivery || undefined}
               onClick={() => { audience.refresh(); props.onDelivery?.("review", current); }}>
               {props.openingDelivery ? "Opening…" : reviewOnly ? "Review" : sendButtonLabel(post?.email)}
             </button>}
@@ -1972,7 +1991,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
           <NavigationRail
             emailOnly={!!props.welcome}
             newsletter={!web}
-            footer={!web ? viewSwitch : undefined}
+            footer={viewSwitch}
             tab={tab}
             panels={panels}
             onTab={(next) => {
@@ -2170,11 +2189,16 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             {(props.error || props.message) && (
               <div className={shell.saveNotice} role="status">
                 <span>{props.error ?? props.message}</span>
+                {props.error && props.remote && (props.conflict ? (
+                  <>
+                    <button onClick={props.onKeepCopy}>Save as a copy</button>
+                    <button onClick={() => window.location.reload()}>Reload editor</button>
+                  </>
+                ) : <button onClick={() => void flushRemotePost()}>Try again</button>)}
                 {props.error && <button onClick={props.onDownload}>Download draft</button>}
               </div>
             )}
             <div className={shell.workspaceTop}>
-              {web && viewSwitch}
               <div className={shell.canvasTools} role="group" aria-label="Canvas controls">
                 <div className={shell.historyControls}>
                   <button
@@ -2202,12 +2226,12 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   >
                     <EditorIcon name="desktop" size={14} />
                   </button>
-                  {web && (
-                    <button aria-label="Tablet canvas" aria-pressed={canvasDevice === "tablet"}
-                      onClick={() => setCanvasDevice("tablet")}>
-                      <EditorIcon name="tablet" size={14} />
-                    </button>
-                  )}
+                  {/* Switched off for emails, so the buttons stay in the same place in both views. */}
+                  <button aria-label="Tablet canvas" aria-pressed={canvasDevice === "tablet"} disabled={!web}
+                    title={web ? undefined : "Only for the web view"}
+                    onClick={() => setCanvasDevice("tablet")}>
+                    <EditorIcon name="tablet" size={14} />
+                  </button>
                   <button
                     aria-label="Phone canvas"
                     aria-pressed={phone}
@@ -2216,18 +2240,14 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                     <EditorIcon name="phone" size={14} />
                   </button>
                 </div>
-                {!web && (
-                  <>
-                    <div className={shell.zoomStep}>
-                      <button type="button" aria-label="Zoom out" disabled={zoom === "75%"}
-                        onClick={() => setZoom(`${Number.parseInt(zoom) - 25}%`)}><EditorIcon name="minus" size={14} /></button>
-                      {zoomControl}
-                      <button type="button" aria-label="Zoom in" disabled={zoom === "125%"}
-                        onClick={() => setZoom(`${Number.parseInt(zoom) + 25}%`)}><EditorIcon name="plus" size={14} /></button>
-                    </div>
-                    {saveStatus}
-                  </>
-                )}
+                <div className={shell.zoomStep}>
+                  <button type="button" aria-label="Zoom out" disabled={zoom === "75%"}
+                    onClick={() => setZoom(`${Number.parseInt(zoom) - 25}%`)}><EditorIcon name="minus" size={14} /></button>
+                  {zoomControl}
+                  <button type="button" aria-label="Zoom in" disabled={zoom === "125%"}
+                    onClick={() => setZoom(`${Number.parseInt(zoom) + 25}%`)}><EditorIcon name="plus" size={14} /></button>
+                </div>
+                {saveStatus}
               </div>
             </div>
             {selectedItem && activeDrag?.canDrag(selectedItem.props.id) && (
@@ -2266,11 +2286,6 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                 )}
               </div>
             </div>
-            {web && <footer className={shell.workspaceFooter}>
-              {saveStatus}
-              <span className={shell.workspaceFooterPage}>{props.template ? "Template draft" : "Post draft"}</span>
-              {zoomControl}
-            </footer>}
           </main>
           {showMasthead || headerControls ? (
             <aside className={shell.inspector} aria-label="Email header settings">
@@ -2282,7 +2297,9 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   header={headerControls} background={backgroundControls}
                   focus={mastheadFocus} onChange={updateMasthead} /> : headerControls && (
                     <fieldset className={mastheadStyles.controls} disabled={!props.writable}>
-                      <HeaderBoxControls target="header" {...headerControls} />
+                      <Disclosure title="Header" initialOpen>
+                        <HeaderBoxControls target="header" {...headerControls} />
+                      </Disclosure>
                     </fieldset>
                   )}
                 {!postEmail && mastheadTarget && <button type="button" className={mastheadStyles.settingsLink} onClick={() => {
@@ -2326,6 +2343,16 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               </div>
               <footer className={shell.inspectorFoot}>{props.saveLabel}</footer>
             </aside>
+          ) : selectedItem?.type === "BodyButton" && block ? (
+            <BodyButtonInspector
+              key={block.id}
+              saveLabel={props.saveLabel}
+              block={block}
+              contextLabel={`Button in ${web ? "Article" : "Email body"}`}
+              value={selectedItem.props as BodyProps["BodyButton"]}
+              onChange={replace}
+              actions={actions}
+            />
           ) : selectedItem && block && layout ? (
             <StyleInspector
               key={block.id}
@@ -2351,6 +2378,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   : {}),
               }}
               onContentChange={replace}
+              margin={selectedItem.type === "EmailButton" && (
+                <EmailButtonMargin value={selectedItem.props.style as BlockStyle}
+                  onChange={(patch) => replace({ style: { ...selectedItem.props.style, ...patch } })} />
+              )}
               imageReadOnly={!props.writable || !api.getPermissions({ item: selectedItem }).edit}
               actions={actions}
               extra={
@@ -2391,7 +2422,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                 ) : selectedItem ? (
                   <BodyInspector
                     key={selectedItem.props.id}
-                    type={selectedItem.type as keyof BodyProps}
+                    type={selectedItem.type as Exclude<keyof BodyProps, "BodyButton">}
                     value={selectedItem.props}
                     onChange={replace}
                     disabled={!props.writable}

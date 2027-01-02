@@ -119,7 +119,7 @@ export function EmailHeaderFieldInspector({
           </Disclosure>
           <Disclosure title="Layout" summary={style.align}>
             <SegmentedField
-              label="Align"
+              label="Alignment"
               value={style.align}
               options={[
                 { value: "left", label: "Left", icon: "align-left" },
@@ -144,7 +144,7 @@ export function EmailHeaderFieldInspector({
             value={style.fontSize}
             min={8}
             max={72}
-            unit="Px"
+            unit="px"
             onChange={(fontSize) => onChange({ fontSize })}
           />
           <SelectField
@@ -173,7 +173,7 @@ export function EmailHeaderFieldInspector({
             min={-2}
             max={8}
             step={0.1}
-            unit="Px"
+            unit="px"
             onChange={(letterSpacing) => onChange({ letterSpacing })}
           />
           {headerFieldUsesAlignment(field) && (

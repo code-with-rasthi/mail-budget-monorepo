@@ -11,6 +11,14 @@ const body = (content: unknown[]) => ({ root: { props: {} }, content });
 const paths = (doc: unknown, spec = BODY_SPEC) =>
   documentIssues(doc, spec).map((i) => i.path.join('.'));
 
+it('accepts article blocks with one padding number or four sides', () => {
+  const block = text('t');
+  const padded = (padding: Record<string, unknown>) =>
+    body([{ ...block, props: { ...block.props, style: { ...style, padding: 12, ...padding } } }]);
+  expect(paths(padded({}))).toEqual([]);
+  expect(paths(padded({ paddingUnit: 'rem', paddingLinked: false, paddingTop: 1, paddingRight: 2, paddingBottom: 0, paddingLeft: 3 }))).toEqual([]);
+});
+
 describe('email header controls', () => {
   const masthead = {
     mode: 'color', backgroundColor: '#AABBCC', tintColor: '#334455', strength: 50,

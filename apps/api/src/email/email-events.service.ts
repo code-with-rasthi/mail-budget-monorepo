@@ -10,20 +10,29 @@ import {
   SQSClient,
 } from '@aws-sdk/client-sqs';
 import { z } from 'zod';
+import { recordEngagement } from '../automations/automation-engagement-triggers.js';
+import { counts, DELIVERY_TAG, FORM_PROOF_TAG, recordFeedback } from '../automations/automation-feedback.js';
+import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
+import { errorName } from '../automations/automation-send-errors.js';
 import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { noteQueueRead } from './email-event-reading.js';
 import { EmailConfig } from './email.config.js';
 
 /** The parts of an SES event (configuration set -> SNS -> SQS, raw delivery) we read. */
 export interface SesEvent {
   eventType?: string;
-  mail?: { messageId?: string };
+  mail?: {
+    messageId?: string;
+    timestamp?: string;
+    tags?: Record<string, string[]>;
+  };
   delivery?: { timestamp?: string };
-  open?: { timestamp?: string };
+  open?: { timestamp?: string; isBotEvent?: string };
   complaint?: { timestamp?: string };
   bounce?: { bounceType?: string; timestamp?: string };
-  click?: { link?: string; timestamp?: string };
+  click?: { link?: string; timestamp?: string; isBotEvent?: string };
 }
 
 const providerTimestamp = z.iso.datetime({ offset: true });
@@ -34,20 +43,27 @@ function eventTime(value: unknown, receivedAt: Date) {
   return occurred <= receivedAt ? occurred : receivedAt;
 }
 
-function eligibleLink(value: unknown): string | null {
+/** How long SQS keeps retrying an event that failed: five times, a minute apart. */
+const RETRIES_MS = 5 * 60_000;
+
+export const MAX_TRACKED_LINK_LENGTH = 2000;
+
+export function eligibleLink(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const link = value.trim();
   if (!/^https?:\/\/[^/\s]+/i.test(link) || !URL.canParse(link)) return null;
   const { pathname } = new URL(link);
   if (/^\/(v1\/public\/)?unsubscribe(\/|$)/i.test(pathname)) return null;
-  return link.slice(0, 2000);
+  return link.slice(0, MAX_TRACKED_LINK_LENGTH);
 }
 
 /**
  * Reads SES delivery, open, click, bounce and complaint events from the queue and
  * records them against the newsletter send and subscriber, matched by SES message id.
  * A hard bounce or a spam complaint stops all further email to that subscriber, also
- * when it comes from their welcome email; nothing else is kept for welcome emails.
+ * when it comes from their welcome email or the one that asks them to confirm a form;
+ * nothing else is kept for those.
+ * Events of automation emails go to their own delivery (see automation-feedback.ts).
  * The same goes for addresses that receive a publication's form answers.
  * Events for other email (sign-in links, test emails) have no delivery row and are dropped.
  */
@@ -58,6 +74,8 @@ export class EmailEventsService
   private readonly logger = new Logger(EmailEventsService.name);
   private readonly stop = new AbortController();
   private loop: Promise<void> | null = null;
+  private notedAt = 0;
+  private failedAt = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -89,12 +107,15 @@ export class EmailEventsService
           }),
           { abortSignal: this.stop.signal },
         );
+        if (!Messages.length) await this.noteEmptyQueue(new Date());
         for (const message of Messages) {
           try {
             await this.record(JSON.parse(message.Body ?? '{}') as SesEvent);
           } catch (err) {
             // Not deleted: SQS retries it, then moves it to the dead-letter queue.
-            this.logger.warn(`Couldn't record an email event: ${String(err)}`);
+            // Its message can quote the event.
+            this.failedAt = Date.now();
+            this.logger.warn(`Couldn't record an email event: ${errorName(err)}`);
             continue;
           }
           await sqs.send(
@@ -106,10 +127,17 @@ export class EmailEventsService
         }
       } catch (err) {
         if (this.stop.signal.aborted) return;
-        this.logger.warn(`Reading email events failed: ${String(err)}`);
+        this.logger.warn(`Reading email events failed: ${errorName(err)}`);
         await new Promise((r) => setTimeout(r, 10_000));
       }
     }
+  }
+
+  /** At most once a minute, and not while the queue is only empty because an event waits to be retried. */
+  private async noteEmptyQueue(now: Date) {
+    if (now.getTime() - this.notedAt < 60_000 || now.getTime() - this.failedAt < RETRIES_MS) return;
+    await noteQueueRead(this.prisma, now);
+    this.notedAt = now.getTime();
   }
 
   /** Applies one SES event. Safe to repeat: SQS may deliver a message twice. */
@@ -121,8 +149,10 @@ export class EmailEventsService
       select: {
         sendId: true,
         subscriberId: true,
+        sentAt: true,
         send: {
           select: {
+            publicationId: true,
             trackOpens: true,
             trackClicks: true,
             publication: {
@@ -136,7 +166,11 @@ export class EmailEventsService
         },
       },
     });
-    if (!delivery) return this.recordWelcome(event, messageId, now);
+    if (!delivery) {
+      if (!(await this.recordAutomation(event, messageId, now)))
+        await this.recordWelcome(event, messageId, now);
+      return;
+    }
     // Respect a current opt-out as well as a send originally prepared without tracking.
     const tracking = delivery.send.publication.emailSettings;
     if (
@@ -150,55 +184,27 @@ export class EmailEventsService
     )
       return;
     const { sendId, subscriberId } = delivery;
-
-    let type: EmailEventType;
-    let counter: keyof Prisma.EmailSendUpdateInput;
-    let url: string | null = null;
+    const { type, url, occurredAt } = observed(event, now);
+    if (!type) return;
+    const counter = COUNTERS[type];
     const subscriberStatus = suppression(event);
-    let timestamp: string | undefined;
-    switch (event.eventType) {
-      case 'Delivery':
-        timestamp = event.delivery?.timestamp;
-        type = 'DELIVERED';
-        counter = 'deliveredCount';
-        break;
-      case 'Open':
-        timestamp = event.open?.timestamp;
-        type = 'OPENED';
-        counter = 'openCount';
-        break;
-      case 'Click':
-        timestamp = event.click?.timestamp;
-        type = 'CLICKED';
-        counter = 'clickCount';
-        url = eligibleLink(event.click?.link);
-        if (!url) return;
-        break;
-      case 'Bounce':
-        if (!subscriberStatus) return;
-        timestamp = event.bounce?.timestamp;
-        type = 'BOUNCED';
-        counter = 'bounceCount';
-        break;
-      case 'Complaint':
-        timestamp = event.complaint?.timestamp;
-        type = 'COMPLAINED';
-        counter = 'complaintCount';
-        break;
-      default:
-        return; // Send, Reject, DeliveryDelay, RenderingFailure: nothing to show yet
-    }
-
-    const occurredAt = eventTime(timestamp, now);
+    const engaged = delivery.sentAt !== null && !byBot(event) && (type === 'OPENED' || type === 'CLICKED');
     await this.prisma.$transaction(async (tx) => {
       // Lock the subscriber before the delivery (matching bulk delete) so a
       // concurrent delete waits instead of deadlocking with the event insert.
-      const [subscriber] = subscriberStatus
+      // Engagement writes also take turns with consent cleanup and paid-tier changes.
+      const [subscriber] = subscriberStatus || engaged
         ? await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR NO KEY UPDATE`
         : await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR KEY SHARE`;
       if (!subscriber) return;
       // Serialize events for one recipient so counts stay unique per person.
       await tx.$queryRaw`SELECT 1 FROM email_deliveries WHERE send_id = ${sendId}::uuid AND subscriber_id = ${subscriberId}::uuid FOR UPDATE`;
+      // Before a repeat is dropped: the first one may have been a bot, or before an automation was on.
+      if (engaged)
+        await recordEngagement(tx, {
+          publicationId: delivery.send.publicationId, subscriberId, sourceKind: 'NEWSLETTER', sourceId: sendId,
+          messageId, kind: type, link: event.click?.link, occurredAt, receivedAt: now,
+        });
       const seen = await tx.emailEvent.findMany({
         where: { sendId, subscriberId, type },
         select: { id: true, url: true, occurredAt: true, lastOpenedAt: true },
@@ -245,15 +251,61 @@ export class EmailEventsService
     });
   }
 
+  /** False when it isn't an automation's email. Its tag is needed until its message id is saved. */
+  private async recordAutomation(event: SesEvent, messageId: string, now: Date) {
+    if (!ACCEPTED_EVENTS.has(event.eventType ?? '')) return false;
+    const tag = tagged(event, DELIVERY_TAG);
+    const select = { id: true, subscriberId: true };
+    const delivery =
+      (await this.prisma.automationDelivery.findUnique({ where: { messageId }, select })) ??
+      (tag && (await this.prisma.automationDelivery.findUnique({ where: { id: tag }, select })));
+    if (!delivery) return false;
+    const status = suppression(event);
+    await this.prisma.$transaction(async (tx) => {
+      const [reader] = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM subscribers WHERE id = ${delivery.subscriberId}::uuid FOR NO KEY UPDATE`;
+      if (!reader) return;
+      const known = await tx.automationDelivery.findUnique({
+        where: { id: delivery.id },
+        select: { publicationId: true, trackOpens: true, trackClicks: true, messageId: true, unmatchedEvents: { take: 1, select: { messageId: true } } },
+      });
+      if (!known) return;
+      const its = known.messageId ?? known.unmatchedEvents[0]?.messageId;
+      if (its && its !== messageId) return; // about another email
+      // First, because it locks the reader's runs, and runs are locked before emails.
+      if (status) await suppress(tx, delivery.subscriberId, status, now);
+      const seen = observed(event, now);
+      const { type, occurredAt } = seen;
+      const engaged = !byBot(event) && (type === 'OPENED' || type === 'CLICKED') && (await counts(tx, known, type));
+      if (engaged)
+        await recordEngagement(tx, {
+          publicationId: known.publicationId, subscriberId: delivery.subscriberId, sourceKind: 'AUTOMATION', sourceId: delivery.id,
+          messageId, kind: type, link: event.click?.link, occurredAt, receivedAt: now,
+        });
+      await recordFeedback(tx, delivery.id, {
+        ...seen,
+        // It still proves the acceptance.
+        ...(byBot(event) && { type: null, url: null }),
+        messageId,
+        sentAt: eventTime(event.mail?.timestamp, now),
+        receivedAt: now,
+      });
+    });
+    return true;
+  }
+
   private async recordWelcome(event: SesEvent, messageId: string, now: Date) {
     const status = suppression(event);
     if (!status) return;
-    const welcome = await this.prisma.welcomeEmail.findUnique({
-      where: { messageId },
-      select: { subscriberId: true },
-    });
-    if (welcome) {
-      await suppress(this.prisma, welcome.subscriberId, status, now);
+    const reader =
+      (await this.prisma.welcomeEmail.findUnique({
+        where: { messageId },
+        select: { subscriberId: true },
+      })) ?? (await this.formNotice(event, messageId));
+    if (reader) {
+      await this.prisma.$transaction((tx) =>
+        suppress(tx, reader.subscriberId, status, now),
+      );
       return;
     }
     try {
@@ -262,6 +314,17 @@ export class EmailEventsService
       // During a deploy: nothing was sent from these tables yet.
       if (!isMissingTable(err)) throw err;
     }
+  }
+
+  /** The email that asked a reader to confirm a form. Its tag is needed until its message id is saved. */
+  private async formNotice(event: SesEvent, messageId: string) {
+    const id = tagged(event, FORM_PROOF_TAG);
+    const [notice] = await this.prisma.automationFormProof.findMany({
+      where: { OR: [{ messageId }, ...(id ? [{ id, messageId: null }] : [])] },
+      select: { subscriberId: true },
+      take: 1,
+    });
+    return notice;
   }
 
   /** An email about a form answer, or the one asking a receiver to confirm. */
@@ -288,6 +351,48 @@ export class EmailEventsService
   }
 }
 
+/** The people counted per newsletter. */
+const COUNTERS = {
+  DELIVERED: 'deliveredCount',
+  OPENED: 'openCount',
+  CLICKED: 'clickCount',
+  BOUNCED: 'bounceCount',
+  COMPLAINED: 'complaintCount',
+} as const satisfies Partial<Record<EmailEventType, keyof Prisma.EmailSendUpdateInput>>;
+
+/** SES only sends these for an email that it accepted. */
+const ACCEPTED_EVENTS = new Set(['Send', 'Delivery', 'DeliveryDelay', 'Open', 'Click', 'Bounce', 'Complaint']);
+
+const tagged = (event: SesEvent, name: string) => z.uuid().safeParse(event.mail?.tags?.[name]?.[0]).data;
+
+/** A mail scanner, not the reader. */
+const byBot = (event: SesEvent) => [event.open, event.click].some((e) => e?.isBotEvent === 'Likely');
+
+/** What we keep of an event. No type: nothing to show yet, or a click on a link that doesn't count. */
+function observed(event: SesEvent, now: Date) {
+  const of = (type: keyof typeof COUNTERS | null, timestamp?: string, url: string | null = null) => ({
+    type,
+    url,
+    occurredAt: eventTime(timestamp, now),
+  });
+  switch (event.eventType) {
+    case 'Delivery':
+      return of('DELIVERED', event.delivery?.timestamp);
+    case 'Open':
+      return of('OPENED', event.open?.timestamp);
+    case 'Click': {
+      const url = eligibleLink(event.click?.link);
+      return url ? of('CLICKED', event.click?.timestamp, url) : of(null);
+    }
+    case 'Bounce':
+      return suppression(event) ? of('BOUNCED', event.bounce?.timestamp) : of(null);
+    case 'Complaint':
+      return of('COMPLAINED', event.complaint?.timestamp);
+    default:
+      return of(null); // Send, Reject, DeliveryDelay, RenderingFailure
+  }
+}
+
 /** What an event does to the subscriber, if anything. */
 function suppression(event: SesEvent): 'BOUNCED' | 'COMPLAINED' | null {
   // Transient bounces (a full mailbox) are retried by SES; only permanent ones count.
@@ -296,13 +401,13 @@ function suppression(event: SesEvent): 'BOUNCED' | 'COMPLAINED' | null {
   return event.eventType === 'Complaint' ? 'COMPLAINED' : null;
 }
 
-function suppress(
+async function suppress(
   tx: Prisma.TransactionClient,
   subscriberId: string,
   status: 'BOUNCED' | 'COMPLAINED',
   now: Date,
 ) {
-  return tx.$executeRaw`
+  const updated = await tx.$executeRaw`
     UPDATE subscribers
     SET status = ${status}::"SubscriberStatus",
         unsubscribed_at = CASE
@@ -313,4 +418,5 @@ function suppress(
     WHERE id = ${subscriberId}::uuid
       AND status IN ('ACTIVE'::"SubscriberStatus", 'UNSUBSCRIBED'::"SubscriberStatus")
   `;
+  if (updated) await endRunsWithoutConsent(tx, [subscriberId], now);
 }

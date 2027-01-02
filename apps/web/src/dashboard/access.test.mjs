@@ -35,7 +35,7 @@ test("invitations offer every role except Owner, Contributor first, each with a 
 });
 
 test("each role's menu holds only the pages it can use", () => {
-  const everything = navigation.flatMap(({ links }) => links.map(({ label }) => label));
+  const everything = navigation.flatMap(({ links }) => links.filter(({ off }) => !off).map(({ label }) => label));
   assert.deepEqual(menu("Owner"), everything);
   assert.deepEqual(menu("Admin"), everything);
   assert.deepEqual(menu("Member"), everything.filter((label) => !["Domains", "Paid Plans"].includes(label)));
@@ -56,6 +56,14 @@ test("Paid Plans is hidden and closed until payments are available", () => {
   assert.equal(canOpen(as("Member"), page), false);
   assert.equal(isUnavailable(as("Member"), page), false);
   assert.equal(canOpen(owner, "/dashboard/domains"), true);
+});
+
+test("Automations stays hidden and closed until its setting is on", () => {
+  assert.ok(!menu("Owner").includes("Automations"));
+  for (const page of ["/dashboard/automations", "/dashboard/automations/new"]) {
+    assert.equal(canOpen(as("Owner"), page), false);
+    assert.equal(isUnavailable(as("Owner"), page), true);
+  }
 });
 
 test("a hidden page can't be opened by its address either", () => {
