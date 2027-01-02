@@ -26,13 +26,13 @@ Clicking a shared demo card in a template preview opens its article under `/temp
 
 Set `dataSource: "shared-demo"` on Posts blocks and set both `source: "posts"` and `dataSource: "shared-demo"` on article carousels. Use the existing query settings for featured articles, categories and ordering. Register the design in `apps/web/src/puck/website/templates/preview-routes.tsx` using `standardPreview` so its pages and article URLs use the shared route.
 
-In a Posts block, **Archive grid (3 columns)** keeps search, filters, and Load more. Choose **Image with text overlay** to keep the title visible on the photo.
+In a Posts block, **Archive grid (3 columns)** keeps search, filters, and Load more. Keep **Load more** on, or show every post at first, so readers can reach them all. Leave the category empty in a template, because a publication may not have that category. Choose **Image with text overlay** to keep the title visible on the photo.
 
 Newsletter starters can reuse email-compatible images already in the repository. Register any new sample text and image URLs in `sample-phrases.ts`. The sample-content tests cover every newsletter in `template-defaults.ts`.
 
-Publishing a website also warns about sample content. Register a website template's sample text and image URLs in the same file: `SAMPLE_WEBSITE_PHRASES` for longer text, `SAMPLE_LABELS` for text of up to five words, and `SAMPLE_WEBSITE_IMAGES` for images. The sample-content tests cover every website in the API catalog.
+Publishing a website also warns about sample content. Register a website template's sample text and image URLs in the same file: `SAMPLE_WEBSITE_PHRASES` for longer text, `SAMPLE_LABELS` for text of up to five words, and `SAMPLE_WEBSITE_IMAGES` for images. The sample-content tests cover every website in the API catalog. Text that suits any publication, such as “View all articles”, goes in `READY_ON_WEBSITES` in `sample-content.test.mjs` instead.
 
-Large template photos have WebP copies in `public/template-images`. Website blocks select those copies at render time. Keep the original PNG or JPEG URL in the saved document and in email layouts. In an Image block, choose **Load with page** for a lead photo when it should load immediately.
+Large template photos have WebP copies in `public/template-images`. Website blocks select those copies at render time. Keep the original PNG or JPEG URL in the saved document and in email layouts. In an Image block, choose **Load with page** for a lead photo when it should load immediately. A section's background photo loads when the section comes near the screen.
 
 After a production build, run `pnpm --filter @mail-budget/web test:previews` to verify that the preview HTML contains its page content.
 

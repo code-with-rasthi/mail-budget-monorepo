@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { avenueNewsletterTemplate } from "./avenue-newsletter.ts";
 import { defaultNewsletterTemplates } from "./template-defaults.ts";
 import { newArticleRecord } from "./fixtures.ts";
@@ -26,10 +26,11 @@ const READY = new Set([
   "READER TIP OF THE WEEK", "Quick Hits", "Trending tools", "Everything else today",
   "Highlights from the week", "What to look for:", "What we saw:", "What caught our eye:",
   "In pictures", "Read, watch, listen", "Overheard", "IN BRIEF", "IN PICTURES",
-  "READ, WATCH, LISTEN", "READ", "WATCH", "LISTEN", "Read the full story", "Powered by", "Publinn",
+  "READ, WATCH, LISTEN", "READ", "WATCH", "LISTEN", "Read the full story", "Reply with your answer", "Powered by", "Publinn",
   "You get this email because you subscribed.", "You’re receiving this letter because you subscribed.",
   "You are receiving this email because you subscribed.",
   "You’re receiving this because you subscribed to this newsletter.",
+  "Work", "Technology", "By the numbers", "Transport", "Design", "Quick Reads",
 ]);
 
 const block = (type, props) => ({ type, props: { id: "mine", name: "Text", style: { ...defaultBodyStyle }, ...props } });
@@ -311,11 +312,78 @@ const READY_ON_WEBSITES = new Set([
   "Homepage placements", "Article page placements", "Visual brand promotion", "Flexible campaign duration",
   "Instagram", "LinkedIn", "Facebook", "Art & Design", "Lifestyle", "Business", "CULTURE", "LIFESTYLE",
   "BUSINESS & INNOVATION", "TECHNOLOGY",
+  "Featured articles", "Explore our Categories", "What you will get", "Latest articles", "About the Publication",
+  "Articles", "Advertise", "Audience & Reach", "An engaged audience", "Room for a good story",
+  "A clear collaboration", "Space to be seen", "Choose where your message appears.", "Our Partnership Process",
+  "Share your goals", "Plan the placement", "Review and launch", "Let’s Collaborate", "About Us", "Where it began",
+  "Independent voices", "Original stories", "Thoughtful perspectives", "Meet the team", "Editor",
+  "Editorial producer", "Writer", "Let’s hear from you", "Contact details", "Partnerships", "Reader support",
+  "Ask us about your subscription.", "Information you share", "How information is used", "Cookies and analytics",
+  "Third-party services", "Data retention and security", "Your choices", "Related stories",
+  "Tell us what you would like readers to know.", "Agree on a format, schedule, and material.",
+  "Review the placement together before it runs.", "Have a question or a story to share? Get in touch.",
+  "Share your thoughts, questions, or ideas with us.", "Share a story idea, question, or correction.",
+  "Tell us how you would like to work together.",
+  "Subscribe to our newsletter and stay up to date with what matters.", "Fresh off the desk", "Browse all stories",
+  "Worth a longer read", "Guides", "What we can write", "Company newsletters", "Website copy", "Welcome emails",
+  "Articles, guides and social posts", "Three easy steps", "Why work with us?", "Have something worth saying?",
+  "How it all began", "The people who write it", "See the options", "Who reads us", "Four ways to be seen",
+  "Lead story sponsor", "One-line mention", "Product feature", "Something special", "How to get started",
+  "Share your idea", "Read a first draft", "Publish with ease", "Send a note", "Choose your spot", "See it go live",
+  "Kind words from partners", "Good to know", "What does it cost?", "Who will read my ad?", "Where will it appear?",
+  "Who writes the ad?", "Can I start small?", "How soon can I start?", "Book your spot", "Get the next issue", "READ",
+  "FOLLOW", "More from past issues", "Missed a morning? Start with these.", "Every issue, all in one place",
+  "Catch up on the stories you missed. Pick a topic and enjoy a short read.",
+  "Tell us what you make and who you would like to meet.", "We suggest the option that fits your goal and budget.",
+  "Join free", "Featured stories worth reading.", "View all articles", "Technology", "What you'll get.",
+  "Latest Updates", "Valuable Insights", "Curated Content", "View All News", "Advertise With Us", "Monthly readers",
+  "Relevant Placement", "Trusted Environment", "Meaningful Impact", "Brand Partnerships", "Step 01", "Step 02",
+  "Step 03", "About us", "Meet our team", "Founder & Editor-in-Chief", "Head of Content & Storytelling",
+  "Community & Partnerships Lead", "Children's Privacy", "Explore", "Follow", "Office", "Read next",
+  "Find stories that match your interests.", "Stay updated with the latest news.", "Find the right way to advertise.",
+  "Share your brand, vision, and campaign objectives with us.",
+  "We’ll identify the advertising opportunities that best suit your goals.",
+  "Have a question, an idea, or something worth sharing? Connect with our team and let's start a meaningful conversation.",
+  "Get the latest stories and insights delivered to your inbox.", "Explore all articles", "Technology & Future",
+  "Lifestyle & Culture", "Creativity & Design", "Browse all topics", "▤", "♧", "▣", "T", "✓",
+  "Every issue, in one place.", "Browse past issues by topic, or search for a story you loved.",
+  "Read the latest issue", "What we believe.", "Look closer", "Keep it clear", "Get it right",
+  "Meet the people behind it.", "How an issue comes together.", "Book a spot", "Pick the spot that fits.",
+  "Quick note", "Ask for a price", "Main sponsor", "Full story", "Sponsored", "Your ad fits right in.",
+  "Three steps to your first ad.", "Choose a day", "Go live", "Ready when you are.",
+  "Tell us what you make and who you want to reach. A few lines are enough.", "Do you accept every ad?",
+  "Can you write my ad?", "Can I start with just one issue?", "On this page", "In short", "1. What we collect",
+  "2. How we use it", "3. Who we share it with", "4. Cookies", "5. How long we keep it", "6. Your choices",
+  "7. Changes to this policy", "Still have a question?", "Terms & Conditions", "2. Your subscription",
+  "3. Our stories and photos", "4. Being fair", "5. Ads and links", "6. What we can promise",
+  "7. Changes to these terms", "Keep reading.", "View all stories", "Your headline goes here",
+  "Two or three short lines about what you make and why our readers will like it.", "Fresh Perspectives icon",
+  "Informed Curiosity icon", "Quality Storytelling icon", "Technology icon", "Business icon", "Lifestyle icon",
+  "Design icon", "Travel icon", "Culture icon", "Informed Curiosity", "Quality Storytelling", "Explore all",
+  "Independent Thinking", "Considered Content", "Travel", "Browse all articles",
+  "Explore stories, perspectives, and ideas across the topics that matter most.",
+  "Get thoughtful articles, fresh perspectives, and meaningful insights delivered to your inbox.",
+  "Good stories, all in one place. Find a fresh perspective at your own pace.", "Our story", "What we stand for",
+  "The people behind it", "Words", "Places", "Pictures", "Facts", "From idea to inbox", "We listen", "We choose",
+  "We write", "It is yours", "Work with us", "See the spots", "Curious", "Thoughtful", "Loyal", "Close",
+  "The opening", "The pause", "The last line", "Three steps, no long calls", "Tell us about you", "Pick a date",
+  "Say yes to the final version", "Good questions", "A few things you might want to know.", "Can I try it once?",
+  "Do you help with the ad?", "Let’s plan your first ad", "Tell us a little about you. We will take it from there.",
+  "You choose", "1. What we save", "2. Why we need it", "3. Who helps us", "6. What you can ask for",
+  "7. When this page changes", "1. The basics", "3. Our words and photos", "4. Please be fair",
+  "5. Ads and other websites", "6. What we cannot promise", "7. When these terms change", "Your ad",
 ]);
+
+const catalog = new URL("../../../api/prisma/catalog/", import.meta.url);
+const catalogEntries = new Map(readdirSync(catalog).filter((file) => file.endsWith(".json"))
+  .map((file) => JSON.parse(readFileSync(new URL(file, catalog), "utf8"))).map((entry) => [entry.key, entry]));
+/** Icons, waves and other drawings belong to the design, so a website can keep them. */
+const isDecoration = (src) => /\/(decorations|icons)\//.test(src)
+  || /\/journia\/category-\w+\.svg$|\/daily-edit\/(services-wave|advertise-wave|paper-plane)\.svg$/.test(src);
 
 /** A new website, as the API creates it from the template catalog. */
 const newWebsite = (key) => {
-  const { website } = JSON.parse(readFileSync(new URL(`../../../api/prisma/catalog/${key}.json`, import.meta.url), "utf8"));
+  const { website } = catalogEntries.get(key);
   const { header, footer, articleLayout } = website.parts;
   return {
     pages: website.pages.map((page) => ({ id: page.key, name: page.title, data: page.data })),
@@ -341,7 +409,8 @@ const website = (content, { header = [], footer = [], article = [], root = {} } 
 const found = (site) => findWebsiteSampleContent(site).map(({ area, label, text }) => [area, label, text]);
 const everywhere = { hideDesktop: true, hideTablet: true, hideMobile: true };
 
-for (const key of ["cloudline", "logoipsum", "aera", "forma"]) {
+// Every website in the catalog, so a new design cannot be left out.
+for (const key of [...catalogEntries.values()].filter(({ kind }) => kind === "WEB").map(({ key }) => key)) {
   test(`${key} website: every text and picture it comes with is known`, () => {
     const phrases = new Set([...SAMPLE_PHRASES, ...SAMPLE_WEBSITE_PHRASES]);
     const labels = new Set(SAMPLE_LABELS.map((pair) => pair.join("\n")));
@@ -351,7 +420,7 @@ for (const key of ["cloudline", "logoipsum", "aera", "forma"]) {
     const missing = documents(newWebsite(key)).flatMap(({ content }) => documentBlocks(content)).flatMap((item) => [
       ...item.phrases.filter((text) => !known(item.name, text)),
       ...item.images.flatMap(({ src, alt }) => [
-        ...(!src || pictures.has(src) || /\/(decorations|icons)\//.test(src) ? [] : [src]),
+        ...(!src || pictures.has(src) || isDecoration(src) ? [] : [src]),
         ...(!alt || known(item.name, normalizePhrase(alt)) ? [] : [alt]),
       ]),
     ]);
@@ -373,7 +442,8 @@ for (const key of ["cloudline", "logoipsum", "aera", "forma"]) {
     // The header and footer are on every page, so they are listed once, first.
     assert.deepEqual([...new Set(items.map(({ area }) => area))].slice(0, 3), ["Header", "Footer", site.pages[0].name]);
     assert.ok(items.some(({ area, text }) => area === "Footer" && /©/.test(text)));
-    assert.ok(items.some(({ area }) => /privacy/i.test(area)));
+    const privacy = site.pages.find(({ name }) => /privacy/i.test(name));
+    if (privacy) assert.ok(items.some(({ area }) => area === privacy.name));
   });
 
   test(`${key} website: nothing is reported once its samples are replaced`, () => {
@@ -382,15 +452,20 @@ for (const key of ["cloudline", "logoipsum", "aera", "forma"]) {
     const own = (text) => (READY_ON_WEBSITES.has(normalizePhrase(text ?? "")) ? text : mine);
     const photo = "https://images.example.org/garden.jpg";
     eachBlock(site, ({ type, props }) => {
-      if (type === "Heading" || type === "Text") props.text = own(props.text);
+      if (type === "Heading" || type === "Text") {
+        props.text = own(props.text);
+        if (props.text === mine) delete props.inlineContent;
+      }
       if (type === "RichText") props.html = "<p>Write to <a href=\"mailto:me@garden.example.org\">me</a>.</p>";
       if (type === "Button") Object.assign(props.style, { label: own(props.style.label), url: "/garden" });
       if (type === "Image" || type === "Logo") {
-        if (!/\/(decorations|icons)\//.test(props.src)) props.src = photo;
+        if (!isDecoration(props.src)) props.src = photo;
         props.style.alt = "My garden";
         if (props.href) props.href = "https://www.instagram.com/gardennotes";
       }
       if (props.style?.backgroundType === "image") props.style.backgroundImage = photo;
+      // The newer footers list their social profiles in a menu.
+      if (type === "Menu") props.items.forEach((item) => { if (/^https?:/.test(item.href)) item.href = "https://www.instagram.com/gardennotes"; });
       if (type === "SocialLinks") props.items = [{ label: "Instagram", icon: "", href: "https://www.instagram.com/gardennotes" }];
       if (type === "ProcessSteps") props.steps = [{ title: mine, description: mine, icon: "message" }];
       if (type === "TeamCarousel") props.items = [{ name: "Ada", role: "Gardener", image: photo }];
@@ -485,4 +560,33 @@ test("a site owner's own words and links are never reported, even when they rese
     websiteBlock("SubscribeForm", { placeholder: "you@example.com", label: "Subscribe" }),
     websiteBlock("Section", { content: [] }, { backgroundType: "solid", backgroundImage: "/templates/forma/hero.png" }),
   ])), []);
+});
+
+test("Veeera renders the actual issue title once and includes its unsubscribe link", async () => {
+  const { veeeraNewsletterTemplate: template } = await import("./veeera-newsletter.ts");
+  const article = post(template.body.content, { title: "Our winter reading list", emailTemplate: template.email });
+  const unsubscribeUrl = "https://publication.example/leave/reader";
+  const { html } = prepareArticleEmail(article, template.email, "https://publication.example", "2026-12-24", {
+    publication: { name: "Veeera" }, unsubscribeUrl,
+  });
+  assert.equal((html.match(/<h1\b[^>]*>Our winter reading list<\/h1>/g) ?? []).length, 1);
+  const visible = html.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i, "");
+  assert.equal((visible.match(/Our winter reading list/g) ?? []).length, 1);
+  assert.ok(html.includes('href="' + unsubscribeUrl + '"'));
+  assert.match(html, />Unsubscribe</);
+  assert.ok(sendWarning(article).items.some(({ text }) => text.includes("steel globe")));
+});
+
+test("Journia renders the actual issue title once and links to unsubscribe", async () => {
+  const { journiaNewsletterTemplate: template } = await import("./journia-newsletter.ts");
+  const article = post(template.body.content, { title: "Our autumn reading list", emailTemplate: template.email });
+  const unsubscribeUrl = "https://publication.example/leave/reader";
+  const { html } = prepareArticleEmail(article, template.email, "https://publication.example", "2026-12-24", {
+    publication: { name: "Journia" }, unsubscribeUrl,
+  });
+  assert.match(html, /<h1\b[^>]*>Our autumn reading list<\/h1>/);
+  assert.equal((html.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i, "").match(/Our autumn reading list/g) ?? []).length, 1);
+  assert.ok(html.includes('href="' + unsubscribeUrl + '"'));
+  assert.match(html, />Unsubscribe</);
+  assert.ok(sendWarning(article).items.some(({ text }) => text.includes("Tea and a plant")));
 });

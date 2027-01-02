@@ -34,7 +34,7 @@ The existing workspace newsletter design is imported once into My templates with
 
 ### Sample text and the publish warning
 
-The four default email templates ship with instructions ("Your main story headline goes here") instead of finished stories, so nobody mistakes them for real content. Avenue, Forma and Logoipsum still use a banner image with the template's name in it, because an email header cannot show the publication's own logo yet.
+Most default email templates ship with instructions ("Your main story headline goes here") instead of finished stories, so nobody mistakes them for real content. Veeera and Journia come with finished sample stories, which the warnings below recognise. Avenue, Forma, Logoipsum, The Daily Edit and Veeera still use a banner image with the template's name in it, because an email header cannot show the publication's own logo yet.
 
 Before a post is published, from the editor or from the Posts list, `publishWarning` in `src/content/sample-content.ts` looks for sample content on the website, and before the Send window opens `sendWarning` also checks the email. They look for what was never changed: title, excerpt, email subject and preview text, body text and photos, links to `example.com`, and the email layout's banner, header, footer and social links. The writer sees a list, can go to each item, or can continue anyway. Publishing checks the title, excerpt, cover and body; sending also checks the email layout, subject and preview text. Test emails are never checked.
 

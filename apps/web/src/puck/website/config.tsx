@@ -275,7 +275,9 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       partOnly: false,
     },
     render: ({ children, partOnly, ...props }) =>
-      partOnly ? <>{children}</> : <WebsitePageFrame {...props}>{children}</WebsitePageFrame>,
+      partOnly && !props.customCss
+        ? <>{children}</>
+        : <WebsitePageFrame {...props} partOnly={partOnly}>{children}</WebsitePageFrame>,
   },
   components: {
     ...builderComponents,
@@ -915,6 +917,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
               options: [
                 { label: "Equal cards", value: "equal" },
                 { label: "Large center card", value: "center" },
+                { label: "Curved story cards", value: "arc" },
               ],
             },
             articleCard: {
@@ -992,9 +995,14 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           result.settings = {
             ...result.settings,
             objectFields: Object.fromEntries(
-              Object.entries(result.settings.objectFields).filter(([key]) =>
-                carouselSettingVisible(key, props.source, props.settings),
-              ),
+              Object.entries(result.settings.objectFields)
+                .filter(([key]) => carouselSettingVisible(key, props.source, props.settings))
+                .map(([key, field]) => [
+                  key,
+                  key === "layout" && props.source !== "posts" && field.type === "select"
+                    ? { ...field, options: field.options.filter(({ value }) => value !== "arc") }
+                    : field,
+                ]),
             ) as typeof result.settings.objectFields,
           };
         return result;

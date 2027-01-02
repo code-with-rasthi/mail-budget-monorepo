@@ -61,8 +61,11 @@ function EmailTemplateCard({ template, publication, children }: {
   const previewNames: Record<string, string> = {
     "logoipsum-newsletter": "Logoipsum",
     "avenue-newsletter": "Avenue",
+    "daily-edit-newsletter": "The Daily Edit",
     "aera-newsletter": "AERA",
     "forma-newsletter": "FORMA",
+    "veeera-newsletter": "Veeera",
+    "journia-newsletter": "Journia",
   };
   const identity = publication ?? { name: previewNames[template.catalogKey ?? ""] ?? "Your Publication" };
   const subject = design?.email.root.props?.subject ?? "";

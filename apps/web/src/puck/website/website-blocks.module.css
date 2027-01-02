@@ -84,6 +84,10 @@
 .pageCssBoundary {
   contain: paint;
 }
+.page [data-site-part="header"]:has(.page[data-part-only]) {
+  position: relative;
+  z-index: 5;
+}
 .page *,
 .block * {
   box-sizing: border-box;
@@ -180,11 +184,22 @@
   z-index: -1;
   pointer-events: none;
   border-radius: inherit;
-  background-image: var(--background-image);
   background-size: var(--background-size);
   background-position: var(--background-position);
   background-repeat: var(--background-repeat);
   opacity: var(--background-image-opacity, 1);
+  content-visibility: auto;
+}
+/* The photo sits inside the layer, so browsers load it only when its section comes near the screen. */
+.backgroundMedia::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: var(--background-image);
+  background-size: inherit;
+  background-position: inherit;
+  background-repeat: inherit;
 }
 /* Puck's inline drag ref writes position:relative. Preserve the authored layout. */
 .block[data-position="absolute"] {
@@ -976,6 +991,84 @@
 .centerTrack .carouselItem[data-active] h3 {
   font-size: 23px;
 }
+.carousel[data-carousel-layout="arc"] {
+  position: relative;
+  --arc-floor: #fff;
+}
+[data-carousel-layout="arc"] .carouselTrack {
+  position: relative;
+  display: block;
+  height: clamp(285px, 38cqw, 550px);
+}
+[data-carousel-layout="arc"] .carouselTrack::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: 72% -9% -31%;
+  border-radius: 50% 50% 0 0;
+  box-shadow: inset 0 16px 32px -25px #27150f30;
+  background: var(--arc-floor);
+  pointer-events: none;
+}
+[data-carousel-layout="arc"] .carouselItem {
+  position: absolute;
+  left: var(--arc-x, 50%);
+  top: var(--arc-top, 0%);
+  width: var(--arc-width, 22.5%);
+  transform: translateX(-50%) rotate(var(--arc-tilt, 0deg));
+}
+.carouselItem:is([data-arc-position="-1"], [data-arc-position="1"]) { --arc-top: 37%; --arc-width: 15.3%; }
+.carouselItem:is([data-arc-position="-2"], [data-arc-position="2"]) { --arc-top: 58%; --arc-width: 11.3%; }
+.carouselItem:is([data-arc-position="-3"], [data-arc-position="3"]) { --arc-top: 76%; --arc-width: 9%; }
+.carouselItem[data-arc-position="-1"] { --arc-x: 26.5%; --arc-tilt: -6deg; }
+.carouselItem[data-arc-position="1"] { --arc-x: 73.5%; --arc-tilt: 6deg; }
+.carouselItem[data-arc-position="-2"] { --arc-x: 10%; --arc-tilt: -12deg; }
+.carouselItem[data-arc-position="2"] { --arc-x: 90%; --arc-tilt: 12deg; }
+.carouselItem[data-arc-position="-3"] { --arc-x: -3%; --arc-tilt: -16deg; }
+.carouselItem[data-arc-position="3"] { --arc-x: 103%; --arc-tilt: 16deg; }
+[data-carousel-layout="arc"] .postCard > a {
+  aspect-ratio: 4 / 5;
+  border: 4px solid white;
+  box-shadow: 0 8px 30px #38261f28;
+}
+[data-carousel-layout="arc"] .carouselItem:not([data-active]) .revealDetails { opacity: 0; }
+[data-carousel-layout="arc"] .carouselItem:not([data-active]) img { opacity: .77; }
+[data-carousel-layout="arc"] .carouselItem:focus-within { z-index: 3; }
+.carousel[data-carousel-layout="arc"] .postCard .revealDetails {
+  background: linear-gradient(transparent 55%, #452822ee);
+  padding: 12px 14px 11%;
+  text-align: center;
+}
+.carousel[data-carousel-layout="arc"] .postCard .revealStory h3 {
+  font: 400 clamp(16px, 7.7cqw, 28px)/1.05 Georgia, serif;
+  text-wrap: balance;
+}
+[data-carousel-layout="arc"] .carouselControls {
+  position: absolute;
+  z-index: 4;
+  inset: auto 0 8px;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+}
+.carousel[data-carousel-layout="arc"] .carouselControls button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid #856f63;
+  border-radius: 50%;
+  background: var(--arc-floor);
+  color: #4d372b;
+  font-size: 20px;
+}
+@container (max-width: 700px) {
+  [data-carousel-layout="arc"] .carouselTrack { height: clamp(250px, 49cqw, 345px); }
+  [data-carousel-layout="arc"] .carouselTrack::after { inset: 75% -22% -25%; }
+  [data-carousel-layout="arc"] .carouselItem[data-active] { width: clamp(155px, 36%, 240px); }
+  .carouselItem[data-arc-position="-1"] { --arc-x: 12%; }
+  .carouselItem[data-arc-position="1"] { --arc-x: 88%; }
+  .carouselItem:is([data-arc-position="-1"], [data-arc-position="1"]) { --arc-width: 25%; --arc-top: 31%; }
+  .carouselItem:is([data-arc-position="-3"], [data-arc-position="-2"], [data-arc-position="2"], [data-arc-position="3"]) { display: none; }
+}
 .carouselDots {
   display: flex;
   justify-content: center;
@@ -1521,8 +1614,10 @@
     > .block[data-auto-margin-right]:not([data-mobile-margin-right]) {
     margin-right: 0 !important;
   }
-  .backgroundMedia {
+  .backgroundMedia::before {
     background-image: var(--phone-background-image);
+  }
+  .backgroundMedia {
     background-size: var(--phone-background-size);
     background-position: var(--phone-background-position);
     background-repeat: var(--phone-background-repeat);
@@ -1739,7 +1834,7 @@
   .block.block.block.block[data-responsive-tablet~="media"] > .backgroundMedia {
     display: var(--rt-media-display) !important;
   }
-  .block.block.block.block[data-responsive-tablet~="media"] > .backgroundMedia {
+  .block.block.block.block[data-responsive-tablet~="media"] > .backgroundMedia::before {
     background-image: var(--rt-media-image) !important;
   }
   .block.block.block.block[data-responsive-tablet~="media"] > .backgroundMedia {
@@ -1920,7 +2015,7 @@
   .block.block.block.block[data-responsive-mobile~="media"] > .backgroundMedia {
     display: var(--rm-media-display) !important;
   }
-  .block.block.block.block[data-responsive-mobile~="media"] > .backgroundMedia {
+  .block.block.block.block[data-responsive-mobile~="media"] > .backgroundMedia::before {
     background-image: var(--rm-media-image) !important;
   }
   .block.block.block.block[data-responsive-mobile~="media"] > .backgroundMedia {

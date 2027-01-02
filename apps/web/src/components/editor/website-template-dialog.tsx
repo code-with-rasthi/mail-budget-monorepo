@@ -15,7 +15,7 @@ export function WebsiteTemplateDialog({
   const [name, setName] = useState(`${template.name} website`),
     [error, setError] = useState("");
   return (
-    <EditorDialog title={`Create a ${template.name} website`} onClose={onClose}>
+    <EditorDialog title={`Create a website from ${template.name}`} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();

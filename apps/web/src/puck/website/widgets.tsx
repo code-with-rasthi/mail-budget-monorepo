@@ -513,12 +513,14 @@ export function PostCard({
   showMeta = true,
   radius = 10,
   showCategory,
+  loading,
 }: {
   post: Article;
   variant?: "standard" | "compact" | "lead" | "archive" | "image-reveal" | "editorial" | "overlay";
   showMeta?: boolean;
   radius?: number;
   showCategory?: boolean;
+  loading?: "eager" | "lazy";
 }) {
   const env = useWebsiteEnvironment();
   const { editing } = env;
@@ -569,7 +571,7 @@ export function PostCard({
           {reveal ? (
             <>
               {post.image && (
-                <img loading="lazy" src={templateWebImage(post.image)} alt="" className={styles.postImage} />
+                <img loading={loading ?? "lazy"} src={templateWebImage(post.image)} alt={loading && demo ? post.imageAlt : ""} className={styles.postImage} />
               )}
               <div className={styles.revealDetails}>
                 {showMeta && (
@@ -625,7 +627,7 @@ export function PostCard({
                 </div>
               ) : post.image ? (
                 <img
-                  loading="lazy"
+                  loading={loading ?? "lazy"}
                   src={templateWebImage(post.image)}
                   alt={demo ? post.imageAlt : post.title}
                   className={styles.postImage}
@@ -1009,7 +1011,9 @@ export function CarouselWidget({
 }) {
   const { editing, published } = useWebsiteEnvironment();
   const length = source === "posts" ? posts.length : videos.length;
-  const [index, setIndex] = useState(0);
+  const arc = source === "posts" && settings.layout === "arc";
+  const [index, setIndex] = useState<number>();
+  const startIndex = arc ? carouselStartIndex(settings.startingSlide, length) : 0;
   const [paused, setPaused] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [mobile, setMobile] = useState(false);
@@ -1023,14 +1027,23 @@ export function CarouselWidget({
     order,
   } = carouselWindow(
     length,
-    mobile ? settings.mobileVisible : center ? 3 : settings.visible,
-    index,
+    arc ? 1 : mobile ? settings.mobileVisible : center ? 3 : settings.visible,
+    index ?? startIndex,
     settings.loop,
   );
+  const slides = arc
+    ? [0, -1, 1, -2, 2, -3, 3]
+        .filter((offset) =>
+          settings.loop
+            ? offset >= -Math.floor((length - 1) / 2) && offset <= Math.floor(length / 2)
+            : indexSafe + offset >= 0 && indexSafe + offset < length,
+        )
+        .map((offset) => ({ item: carouselIndex(indexSafe, offset, length, settings.loop), offset }))
+    : order.map((item, offset) => ({ item, offset }));
   const move = (direction: number, requestedCount = 1) => {
     if (editing || playing) return;
     const delta = direction * carouselMoveCount(requestedCount, stops);
-    setIndex((current) => carouselIndex(current, delta, stops, settings.loop));
+    setIndex((current) => carouselIndex(current ?? startIndex, delta, stops, settings.loop));
   };
   const moveByArrow = (direction: number) => move(direction, settings.slidesToMove);
   useEffect(() => {
@@ -1059,7 +1072,7 @@ export function CarouselWidget({
           document.visibilityState === "visible" &&
           !window.matchMedia("(prefers-reduced-motion: reduce)").matches
         )
-          setIndex((current) => carouselIndex(current, 1, stops, settings.loop));
+          setIndex((current) => carouselIndex(current ?? startIndex, 1, stops, settings.loop));
       },
       Math.max(1000, settings.interval),
     );
@@ -1072,6 +1085,7 @@ export function CarouselWidget({
     settings.autoplay,
     settings.interval,
     settings.loop,
+    startIndex,
     stops,
   ]);
   if (source === "custom")
@@ -1093,6 +1107,7 @@ export function CarouselWidget({
       role="region"
       aria-roledescription="carousel"
       aria-label={source === "posts" ? "Featured stories carousel" : "AI Academy carousel"}
+      data-carousel-layout={arc ? "arc" : undefined}
       data-editorial-carousel={source === "posts" && settings.articleCard === "editorial" || undefined}
       tabIndex={editing ? -1 : 0}
       onMouseEnter={() => setPaused(true)}
@@ -1158,19 +1173,22 @@ export function CarouselWidget({
           key={indexSafe}
           className={`${styles.carouselTrack} ${center ? styles.centerTrack : ""}`}
         >
-          {order.map((item, offset) => (
+          {slides.map(({ item, offset }) => (
             <div
               key={source === "posts" ? posts[item].id : item}
               className={styles.carouselItem}
-              inert={(!editing && offset >= count) || undefined}
-              aria-hidden={(!editing && offset >= count) || undefined}
-              data-active={(center && offset === 1) || undefined}
+              inert={(!arc && !editing && offset >= count) || undefined}
+              aria-hidden={(!arc && !editing && offset >= count) || undefined}
+              data-active={(arc ? offset === 0 : center && offset === 1) || undefined}
+              data-arc-position={arc ? offset : undefined}
             >
               {source === "posts" ? (
                 <PostCard
                   post={posts[item]}
                   radius={settings.cardRadius}
-                  variant={settings.articleCard}
+                  variant={arc ? "overlay" : settings.articleCard}
+                  showMeta={!arc}
+                  loading={arc ? offset === 0 ? "eager" : "lazy" : undefined}
                 />
               ) : (
                 <VideoCard

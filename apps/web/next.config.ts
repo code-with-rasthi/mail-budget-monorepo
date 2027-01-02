@@ -10,6 +10,16 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   redirects: () => [
     {
+      source: "/templates/noma/articles",
+      destination: "/templates/noma/newsletter",
+      permanent: false,
+    },
+    {
+      source: "/templates/journia/contact",
+      destination: "/templates/journia/advertise#inquiry",
+      permanent: false,
+    },
+    {
       source: "/templates/flywill/:path*",
       destination: "/templates/cloudline/:path*",
       permanent: true,

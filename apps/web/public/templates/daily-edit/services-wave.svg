@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="156" viewBox="0 0 1200 156" preserveAspectRatio="none"><defs><linearGradient id="fade"><stop stop-color="#577274" stop-opacity="0"/><stop offset=".12" stop-color="#a1b1b2"/><stop offset=".65" stop-color="#a1b1b2"/><stop offset="1" stop-color="#577274" stop-opacity="0"/></linearGradient></defs><path d="M0 34
+C9 26 17 22 26 20
+C132 -3 221 4 324 69
+C371 99 402 121 437 125
+C553 142 670 105 752 61
+C785 43 816 23 847 20
+C953 7 1067 9 1200 48" fill="none" stroke="url(#fade)" stroke-width="4"/></svg>

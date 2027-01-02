@@ -14,6 +14,8 @@ import ts from "typescript";
 import { FIELDS_SHOWN_ELSEWHERE, isOnOff, switchedOn } from "./puck-field-values.ts";
 import { articleSourceOptions } from "../../puck/website/article-source.ts";
 import { logoipsumTemplate } from "../../puck/website/templates/logoipsum/template.ts";
+import { avenueTemplate } from "../../puck/website/templates/avenue/template.ts";
+import { dailyEditTemplate } from "../../puck/website/templates/daily-edit/template.ts";
 import { legacyLogoipsumArticle } from "../../puck/website/templates/logoipsum/article.ts";
 import {
   findLogoipsumDemoArticle, logoipsumDemoArticleHref, logoipsumDemoArticles,
@@ -187,7 +189,7 @@ function registryFixture(id = "cloudline") {
 }
 
 test("all starter website catalogs include one editable Account widget in the shared header", () => {
-  for (const key of ["cloudline", "logoipsum", "aera", "forma"]) {
+  for (const key of ["cloudline", "logoipsum", "aera", "forma", "avenue", "daily-edit"]) {
     const source = new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url);
     const { website } = JSON.parse(readLogoipsumAsset(source, "utf8"));
     const blocks = logoipsumNodes(website.parts.header).filter(({ type }) => type === "Account");
@@ -199,7 +201,7 @@ test("all starter website catalogs include one editable Account widget in the sh
 });
 
 test("built-in website article lists and carousels use the shared demo source", () => {
-  for (const key of ["cloudline", "logoipsum", "aera", "forma"]) {
+  for (const key of ["cloudline", "logoipsum", "aera", "forma", "avenue", "daily-edit"]) {
     const source = new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url);
     const { website } = JSON.parse(readLogoipsumAsset(source, "utf8"));
     const blocks = [...website.pages.map(({ data }) => data), website.parts.articleLayout]
@@ -210,6 +212,59 @@ test("built-in website article lists and carousels use the shared demo source", 
       assert.equal(props.dataSource, "shared-demo", `${key}: ${props.name}`);
     }
   }
+});
+
+test("Avenue copies keep editable hero settings and independent page links", () => {
+  const newsletter = { root: { props: {} }, content: [] };
+  const first = createWebsiteCopy(avenueTemplate, newsletter, "avenue-first");
+  const second = createWebsiteCopy(avenueTemplate, newsletter, "avenue-second");
+  const carousels = first.pages.flatMap(({ data }) => logoipsumNodes(data))
+    .filter(({ type }) => type === "Carousel");
+  assert.equal(carousels.length, 1);
+  assert.equal(carousels[0].props.settings.layout, "arc");
+  carousels[0].props.settings.startingSlide = 4;
+  const untouched = logoipsumNodes(second.pages[0].data).find(({ type }) => type === "Carousel");
+  assert.equal(untouched.props.settings.startingSlide, 2);
+  assert.notEqual(carousels[0].props.id, untouched.props.id);
+  const menu = logoipsumNodes(first.parts.header).find(({ type }) => type === "Menu");
+  assert.equal(menu.props.items.find(({ href }) => href === "/newsletter").pageId,
+    first.pages.find(({ path }) => path === "/newsletter").id);
+});
+
+test("Avenue's shared signup keeps the reference heading and four editable photo pairs", () => {
+  const band = avenueTemplate.parts.footer.content.find(({ props }) => props.anchor === "subscribe");
+  const blocks = logoipsumNodes({ content: [band] });
+  const heading = blocks.find(({ type }) => type === "Heading");
+  assert.equal(heading.props.text.replaceAll("\n", " "), "Subscribe to our newsletter and stay up to date with what matters.");
+  assert.equal(heading.props.style.fontSize, 64);
+
+  const photos = blocks.filter(({ type }) => type === "Image");
+  assert.deepEqual(photos.map(({ props }) => props.src),
+    ["top-left", "top-right", "bottom-left", "bottom-right"].map((corner) =>
+      `/templates/avenue/signup/${corner}.png`));
+  assert.ok(photos.every(({ props }) => props.loading === "lazy" && props.style.alt === ""));
+  assert.equal(blocks.filter(({ type }) => type === "SubscribeForm").length, 1);
+});
+
+test("Daily Edit copies keep independent shared parts, archive and service controls", () => {
+  const emptyNewsletter = { root: { props: {} }, content: [] };
+  const first = createWebsiteCopy(dailyEditTemplate, emptyNewsletter, "daily-first");
+  const second = createWebsiteCopy(dailyEditTemplate, emptyNewsletter, "daily-second");
+  const archive = (copy) => logoipsumNodes(copy.pages.find(({ path }) => path === "/newsletter").data)
+    .find(({ type }) => type === "Posts");
+  assert.equal(archive(first).props.layout, "alternating");
+  assert.ok(archive(first).props.archive.showSearch && archive(first).props.archive.showLoadMore);
+  archive(first).props.archive.initialCount = 5;
+  assert.equal(archive(second).props.archive.initialCount, 10);
+  assert.notEqual(archive(first).props.id, archive(second).props.id);
+
+  const firstForm = logoipsumNodes(first.pages.find(({ path }) => path === "/services").data)
+    .find(({ type }) => type === "Form");
+  assert.deepEqual(firstForm.props.fields.map(({ type }) => type), ["text", "email", "select", "textarea"]);
+  const footer = logoipsumNodes(second.parts.footer);
+  assert.ok(footer.some(({ type, props }) => type === "Heading" && props.text === "Good mornings start with a good read."));
+  assert.ok(footer.some(({ type }) => type === "SubscribeForm"));
+  assert.ok(logoipsumNodes(second.articleTemplate).some(({ type }) => type === "ArticleBody"));
 });
 
 test("Website registry isolates template masters, scopes presets/assets and resolves legacy aliases", () => {
@@ -3011,4 +3066,134 @@ test("sample articles are offered only where a page already uses them", () => {
     assert.deepEqual(articleSourceOptions(source), [
       { label: "Your articles", value: "publication" }, { label: "Sample articles", value: source },
     ]);
+});
+
+test("Noma applies six pages with independently editable archives and shared parts", async () => {
+  const { nomaTemplate } = await import("../../puck/website/templates/noma/template.ts");
+  const first = createWebsiteCopy(nomaTemplate, workspace().newsletter, "noma-first");
+  const second = createWebsiteCopy(nomaTemplate, workspace().newsletter, "noma-second");
+  assert.deepEqual(first.pages.map(({ path }) => path), ["/", "/newsletter", "/advertise", "/about", "/contact", "/privacy"]);
+  assert.ok(first.pages.every(({ data }) => data.content[0].props.part === "header" && data.content.at(-1).props.part === "footer"));
+  const header = logoipsumNodes(first.parts.header);
+  const brand = header.find(({ props }) => props.name === "Noma brand");
+  assert.equal(brand.props.style.justifyContent, "start");
+  assert.equal(header.filter(({ type }) => type === "Account").length, 1);
+  const navigation = header.find(({ type }) => type === "Menu");
+  assert.equal(navigation.props.items.find(({ label }) => label === "Contact").pageId, first.pages[4].id);
+  assert.deepEqual(navigation.props.items.find(({ label }) => label === "Newsletter"), {
+    label: "Newsletter", href: "/newsletter", pageId: first.pages[1].id,
+  });
+  const advertising = logoipsumNodes(first.pages[2].data);
+  assert.equal(advertising.find(({ props }) => props.name === "engagement heading").type, "Columns");
+  assert.equal(advertising.find(({ props }) => props.name === "Collaborate and launch").props.content.length, 2);
+  const archive = (site) => logoipsumNodes(site.pages[1].data).find(({ type }) => type === "Posts").props;
+  assert.equal(archive(first).layout, "archive-grid");
+  assert.equal(archive(first).dataSource, "shared-demo");
+  archive(first).archive.searchPlaceholder = "Search this copy";
+  assert.equal(archive(second).archive.searchPlaceholder, "Search newsletters");
+  assert.ok(logoipsumNodes(first.pages[4].data).some(({ type }) => type === "Form"));
+  assert.ok(logoipsumNodes(first.articleTemplate).some(({ type }) => type === "ArticleBody"));
+  assert.equal(pageCssError(first.pages[0].data.root.props.customCss), undefined);
+  assert.match(first.pages[0].data.root.props.customCss, /min\(27%, 367px\)/);
+});
+
+test("Veeera saves independent editable copies of its archive and shared parts", async () => {
+  const { veeeraTemplate } = await import("../../puck/website/templates/veeera/template.ts");
+  const template = createTemplateRegistry([veeeraTemplate]).get("veeera");
+  const first = createWebsiteCopy(template, workspace().newsletter, "veeera-first");
+  const second = createWebsiteCopy(template, workspace().newsletter, "veeera-second");
+  assert.deepEqual(first.pages.map(({ path }) => path), ["/", "/newsletter", "/about", "/advertise", "/privacy", "/terms"]);
+  assert.ok(first.pages.every(({ data }) => data.content[0].props.part === "header" && data.content.at(-1).props.part === "footer"));
+  assert.ok(logoipsumNodes(first.parts.header).some(({ type }) => type === "Account"));
+  const menu = logoipsumNodes(first.parts.header).find(({ type }) => type === "Menu");
+  assert.equal(menu.props.items.find(({ label }) => label === "Contact").pageId, first.pages[3].id);
+  assert.equal(pageCssError(first.pages[1].data.root.props.customCss), undefined);
+  const archive = (site) => logoipsumNodes(site.pages[1].data).find(({ type }) => type === "Posts");
+  assert.equal(archive(first).props.layout, "archive-grid");
+  assert.equal(archive(first).props.dataSource, "shared-demo");
+  assert.equal(archive(first).props.archive.showSearch, true);
+  assert.equal(archive(first).props.archive.showLoadMore, true);
+  assert.notEqual(archive(first).props.id, archive(second).props.id);
+  archive(first).props.query.count = 6;
+  assert.equal(archive(second).props.query.count, 18);
+  assert.ok(logoipsumNodes(first.articleTemplate).some(({ type }) => type === "ArticleBody"));
+});
+
+test("Journia creates independent page, form and shared layout documents", async () => {
+  const { journiaTemplate } = await import("../../puck/website/templates/journia/template.ts");
+  const first = createWebsiteCopy(journiaTemplate, workspace().newsletter, "journia-first");
+  const second = createWebsiteCopy(journiaTemplate, workspace().newsletter, "journia-second");
+  assert.deepEqual(first.pages.map(({ path }) => path), ["/", "/newsletter", "/about", "/advertise", "/privacy", "/terms"]);
+  assert.ok(first.pages.every(({ data }) => data.content[0].props.part === "header" && data.content.at(-1).props.part === "footer"));
+  assert.equal(pageCssError(first.pages[1].data.root.props.customCss), undefined);
+  const header = logoipsumNodes(first.parts.header);
+  assert.equal(header[0].type, "Container");
+  assert.equal(header.filter(({ type }) => type === "Account").length, 1);
+  const navigation = header.find(({ type }) => type === "Menu");
+  assert.equal(navigation.props.items.find(({ label }) => label === "Contact").href, "/advertise#inquiry");
+  const subscribe = header.find(({ type, props }) => type === "Button" && props.style.label === "Subscribe");
+  assert.equal(subscribe.props.style.url, "/#subscribe");
+  assert.equal(subscribe.props.pageId, first.pages[0].id);
+  assert.ok(logoipsumNodes(first.articleTemplate).some(({ type }) => type === "ArticleBody"));
+  const latest = logoipsumNodes(first.pages[0].data).find(({ props }) => props.style?.cssClass === "journia-latest");
+  assert.equal(latest.props.layout, "grid");
+  assert.equal(latest.props.cardAppearance, "editorial");
+  assert.equal(latest.props.query.count, 4);
+  const signup = first.pages[0].data.content.find(({ props }) => props.anchor === "subscribe");
+  const footer = first.parts.footer.content[0];
+  assert.equal(signup.props.style.maxWidth, 0);
+  assert.equal(footer.props.style.maxWidth, 0);
+  assert.equal(footer.props.style.background, signup.props.style.background);
+  const archive = (site) => logoipsumNodes(site.pages[1].data).find(({ type }) => type === "Posts").props;
+  assert.equal(archive(first).layout, "archive-grid");
+  assert.equal(archive(first).cardAppearance, "overlay");
+  assert.equal(archive(first).dataSource, "shared-demo");
+  assert.equal(archive(first).archive.showSearch, true);
+  assert.equal(archive(first).archive.showCategoryFilter, true);
+  assert.equal(archive(first).archive.showLoadMore, true);
+  assert.notEqual(archive(first).id, archive(second).id);
+  archive(first).query.count = 6;
+  assert.equal(archive(second).query.count, 18);
+  const aboutNodes = logoipsumNodes(first.pages[2].data);
+  const lead = aboutNodes.find(({ props }) => props.anchor === "wide-photo");
+  assert.equal(lead.type, "Section");
+  assert.ok(lead.props.style.marginTop < 0);
+  assert.ok(lead.props.style.responsive.mobile.marginTop < 0);
+  assert.equal(lead.props.content[0].type, "Image");
+  const story = aboutNodes.find(({ props }) => props.anchor === "our-story");
+  for (const { props } of story.props.content) {
+    assert.equal(props.style.columns, 3);
+    assert.equal(props.style.columnsMobile, 1);
+    const wideBlock = props.content.find(({ props }) => props.style.columnSpan === 2);
+    assert.equal(wideBlock.props.style.responsive.mobile.columnSpan, 1);
+  }
+  const { data: advertising } = first.pages[3];
+  const placements = advertising.content.find(({ props }) => props.anchor === "ad-spots");
+  const [, placementGrid] = placements.props.content;
+  assert.equal(placementGrid.props.style.columnsMobile, 1);
+  const artwork = [];
+  for (const { props } of placementGrid.props.content) {
+    const [preview, details] = props.content;
+    const [paper] = preview.props.content;
+    const ad = paper.props.content.findIndex(({ props }) => props.text === "Your ad");
+    artwork.push([ad, paper.props.content[ad].props.style.height]);
+    assert.equal(details.props.content[1].type, "RichText");
+    assert.equal(details.props.content[2].props.style.label, "Ask for a price");
+    assert.equal(details.props.content[2].props.style.url, "#inquiry");
+  }
+  assert.deepEqual(artwork, [[1, 112], [4, 80], [6, 34]]);
+  const process = advertising.content.find(({ props }) => props.anchor === "ad-process");
+  assert.equal(process.props.style.maxWidth, 0);
+  const [columns] = process.props.content;
+  assert.equal(columns.type, "Columns");
+  assert.ok(columns.props.columnLayout.desktop[0] < columns.props.columnLayout.desktop[1]);
+  assert.deepEqual(columns.props.columnLayout.mobile, [100]);
+  const [intro, steps] = columns.props.content;
+  assert.equal(intro.props.content[1].props.text, "From first email to first ad in about a week.");
+  assert.deepEqual(steps.props.content.map(({ props }) => props.style.borderBottomWidth), [1, 1, 0]);
+  assert.ok(steps.props.content.every(({ props }) => props.style.responsive.mobile.direction === "Horizontal"));
+  assert.equal(pageCssError(advertising.root.props.customCss), undefined);
+  const form = (site) => logoipsumNodes(site.pages[3].data).find(({ type }) => type === "Form").props;
+  form(first).fields[0].label = "Your full name";
+  assert.equal(form(second).fields[0].label, "Name");
 });

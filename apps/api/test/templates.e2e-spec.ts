@@ -114,8 +114,11 @@ describe('Templates (e2e)', () => {
       expect(keys.filter((key: string) => key !== 'blank').sort()).toEqual([
         'aera-newsletter',
         'avenue-newsletter',
+        'daily-edit-newsletter',
         'forma-newsletter',
+        'journia-newsletter',
         'logoipsum-newsletter',
+        'veeera-newsletter',
       ]);
       expect(res.body.items[0]).not.toHaveProperty('design');
       expect(res.body.items[0].allowedBlockTypes.email).toContain(
@@ -148,6 +151,18 @@ describe('Templates (e2e)', () => {
       expect(post.body.body).toEqual(design.body.design.body);
       expect(post.body.emailLayout).toEqual(design.body.design.email);
       expect(post.body.emailTemplateVersionId).not.toBeNull();
+    });
+
+    it('creates an editable draft from the Journia newsletter catalog entry', async () => {
+      const { body: catalog } = await as(dee).get('/v1/templates?kind=email').expect(200);
+      const template = catalog.items.find((item: { catalogKey: string }) => item.catalogKey === 'journia-newsletter');
+      const { body } = await as(dee).get(`/v1/templates/${template.id}`).expect(200);
+      const { body: draft } = await as(dee).post(`${base}/posts`, {
+        title: 'Journia draft', emailTemplateId: template.id,
+      }).expect(201);
+      expect(draft.body).toEqual(body.design.body);
+      expect(draft.emailLayout).toEqual(body.design.email);
+      expect(draft.emailTemplateVersionId).not.toBeNull();
     });
 
     it('needs sign-in', async () => {
