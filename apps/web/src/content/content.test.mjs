@@ -2341,6 +2341,11 @@ test("a welcome email leaves out buttons without a link and reports broken ones"
   assert.throws(() => send("not a link"), /valid link/);
 });
 
+test("every starter email has its own name in the template preview", () => {
+  const source = readFileSync(new URL("../components/dashboard/email-templates.tsx", import.meta.url), "utf8");
+  for (const { id } of defaultNewsletterTemplates) assert.ok(source.includes(`"${id}": "`), id);
+});
+
 test("the welcome email settings say who gets it", () => {
   const source = readFileSync(new URL("../components/dashboard/welcome-email-settings.tsx", import.meta.url), "utf8");
   assert.ok(!source.includes("requires a connected email service"));

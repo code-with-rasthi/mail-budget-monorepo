@@ -16,7 +16,7 @@ Each version has its own copy. Both share colors, button styling, the lock icon,
 
 Open **Pages → Globals → My account** below **Article Page**. Every website starts with a shared header and footer, a heading, and an account panel. Add and arrange elements as on other pages. Select the account panel to edit its labels, colors, typography, borders, spacing, and button styling.
 
-New sites created from Cloudline, Logoipsum, Aera, or Forma include an **Account** widget in the global header. In an existing site, open **Elements → Account** to add one. It uses the website button styling controls and has separate labels for signed-out and signed-in visitors. Use the Person icon with text or on its own.
+New sites created from any of the website templates include an **Account** widget in the global header. In an existing site, open **Elements → Account** to add one. It uses the website button styling controls and has separate labels for signed-out and signed-in visitors. Use the Person icon with text or on its own.
 
 Use **Preview as → Signed out / Free / Paid** in Website preview. The signed-out widget opens the existing sign-in modal. In Free or Paid preview, it opens My account. You can also select My account directly to preview its inline sign-in form while signed out. The paid preview adds **Cancel paid plan**. Preview uses sample details. On the published website, `/my-account` shows the signed-in reader's real details, with working sign out and unsubscribe. Cancelling a paid plan is not available there yet.
 

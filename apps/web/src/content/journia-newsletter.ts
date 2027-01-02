@@ -28,7 +28,7 @@ function title(id: string, html: string): BodyBlock {
       name: html,
       html,
       level: "h2",
-      style: { ...plain, fontSize: 25, fontWeight: 700, lineHeight: 1.2 },
+      style: { ...plain, fontSize: 25, fontWeight: 700, lineHeight: 1.2, paddingBottom: 12 },
     },
   };
 }
@@ -41,7 +41,7 @@ function photo(id: string, src: string, alt: string): BodyBlock {
       src,
       alt,
       webFrame: { height: 320, fit: "Cover" },
-      style: { ...plain, radius: 6 },
+      style: { ...plain, radius: 6, paddingBottom: 14 },
     },
   };
 }
@@ -110,7 +110,7 @@ export const journiaSampleBody: BodyData = {
             ...title("note-title", "A note to keep"),
             props: {
               ...title("note-title", "A note to keep").props,
-              style: { ...plain, color: "#FFFFFF", fontSize: 27, align: "center" },
+              style: { ...plain, color: "#FFFFFF", fontSize: 27, align: "center", paddingBottom: 12 },
             },
           } as BodyBlock,
           {
@@ -193,7 +193,7 @@ export const journiaNewsletterTemplate: NewsletterDesign & { id: string; descrip
       emailSection("journia-email-opening", "Issue title and description", [
         emailWidget("EmailPostTitle", "journia-email-title", { color: ink, fontSize: 30, paddingBottom: 8 }),
         emailWidget("EmailExcerpt", "journia-email-excerpt", { color: ink, fontSize: 15 }),
-      ], { background: paper, paddingTop: 26, paddingLeft: 28, paddingRight: 28 }),
+      ], { background: paper, paddingTop: 26, paddingLeft: 25, paddingRight: 25 }),
       {
         type: "EmailArticleBody",
         props: {

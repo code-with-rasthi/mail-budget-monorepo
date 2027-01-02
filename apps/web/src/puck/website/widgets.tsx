@@ -627,7 +627,7 @@ export function PostCard({
                 </div>
               ) : post.image ? (
                 <img
-                  loading={loading}
+                  loading={loading ?? "lazy"}
                   src={templateWebImage(post.image)}
                   alt={demo ? post.imageAlt : post.title}
                   className={styles.postImage}

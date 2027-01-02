@@ -14,7 +14,7 @@ export const pageCss = `
 .journia-latest article > a > div { grid-area: 1 / 1; min-width: 0; }
 .journia-latest article[data-variant] h3 { color: inherit; font-size: clamp(16px, 1.75cqw, 24px); font-weight: 500; margin: 8px 0 0; }
 .journia-latest article[data-variant] p { color: #d7e1e7; margin: 0; }
-.journia-latest article[data-variant] p:first-child { font-size: 11px; letter-spacing: normal; text-transform: none; }
+.journia-latest article[data-variant] p:first-child { font-size: 12px; letter-spacing: normal; text-transform: none; }
 .journia-latest article[data-variant] h3 + p { font-size: clamp(13px, 1.2cqw, 16px); margin-top: 8px; }
 .journia-latest article > a > div > span[aria-hidden] { display: none; }
 .journia-archive { position: relative; }

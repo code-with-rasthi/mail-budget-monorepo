@@ -267,7 +267,7 @@ const placementCard = ({ name, detail, features, linesBefore, linesAfter, adHeig
           height: adHeight,
           radius: 8,
           responsive: {
-            tablet: { height: Math.round(adHeight * 0.72), fontSize: adHeight === 34 ? 11 : 14 },
+            tablet: { height: Math.round(adHeight * 0.72), fontSize: adHeight === 34 ? 12 : 14 },
             mobile: { height: Math.round(adHeight * 0.85) },
           },
         }),

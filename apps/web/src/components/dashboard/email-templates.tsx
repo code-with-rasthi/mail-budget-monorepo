@@ -64,6 +64,8 @@ function EmailTemplateCard({ template, publication, children }: {
     "daily-edit-newsletter": "The Daily Edit",
     "aera-newsletter": "AERA",
     "forma-newsletter": "FORMA",
+    "veeera-newsletter": "Veeera",
+    "journia-newsletter": "Journia",
   };
   const identity = publication ?? { name: previewNames[template.catalogKey ?? ""] ?? "Your Publication" };
   const subject = design?.email.root.props?.subject ?? "";

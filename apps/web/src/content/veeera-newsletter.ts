@@ -16,11 +16,11 @@ const text = (id: string, html: string, style: Partial<BodyStyle> = {}): Block =
 });
 const title = (id: string, html: string, style: Partial<BodyStyle> = {}): Block => ({
   type: "BodyHeading", props: { id: "veeera-" + id, name: html, html, level: "h2",
-    style: { ...plain, color: ink, fontSize: 24, fontWeight: 700, ...style } },
+    style: { ...plain, color: ink, fontSize: 24, fontWeight: 700, paddingBottom: 12, ...style } },
 });
 const photo = (id: string, file: string, alt: string): Block => ({
   type: "BodyImage", props: { id: "veeera-" + id, name: alt, src: folder + file + ".jpg", alt,
-    style: { ...plain, radius: 9 } },
+    style: { ...plain, radius: 9, paddingBottom: 14 } },
 });
 const panel = (id: string, name: string, content: Block[], style: Partial<BodyStyle> = {}): Block => ({
   type: "BodyContainer", props: { id: "veeera-" + id, name, content, style: { ...plain, ...style } },
@@ -55,25 +55,25 @@ export const veeeraNewsletterTemplate: NewsletterDesign & { id: string; descript
       photo("lead", "issue-globe", "A steel globe above a fountain under a cloudy sky"),
       text("opening", "<p><strong>Good morning.</strong> This week is about looking twice: at the news, at the sea, and at the first ten minutes of your day.</p>"),
       panel("contents", "In this issue", [
-        text("contents-label", "<strong>In this issue</strong>", { color: ink }),
+        text("contents-label", "<strong>In this issue</strong>", { color: ink, paddingBottom: 8 }),
         text("contents-list", "<ul>" + stories.map(([, , , name]) => "<li>" + name + "</li>").join("") + "</ul>"),
       ], { background: "#EBF1FA", padding: 24, radius: 9 }),
       ...stories.map(([id, alt, category, name, ...copy]) => panel(id, name, [
-        photo(id + "-photo", id, alt), text(id + "-category", category, { color: blue, fontSize: 14 }),
+        photo(id + "-photo", id, alt), text(id + "-category", category, { color: blue, fontSize: 14, paddingBottom: 4 }),
         title(id + "-heading", name),
         ...copy.map((p, i) => text(id + "-copy-" + i, "<p>" + p + "</p>")),
         button(id + "-link", "Read the full story"),
-      ], { paddingTop: 24, gap: 14 })),
+      ], { paddingTop: 24 })),
       panel("quick-notes", "Quick notes", [
-        text("notes-category", "In short", { color: blue, fontSize: 14 }),
+        text("notes-category", "In short", { color: blue, fontSize: 14, paddingBottom: 4 }),
         title("notes-heading", "Quick notes"),
         text("notes-list", "<ul>" + notes.map((note) => "<li>" + note + "</li>").join("") + "</ul>"),
-      ], { paddingTop: 24, gap: 10 }),
+      ], { paddingTop: 24 }),
       panel("question", "One good question", [
-        text("question-label", "One good question", { color: "#C0CBDA", align: "center" }),
-        title("question-heading", "What did you believe a year ago that you no longer believe today?", { align: "center", color: white }),
+        text("question-label", "One good question", { color: "#C0CBDA", align: "center", paddingBottom: 8 }),
+        title("question-heading", "What did you believe a year ago that you no longer believe today?", { align: "center", color: white, paddingBottom: 18 }),
         button("reply", "Reply with your answer"),
-      ], { background: navy, padding: 30, radius: 14, gap: 14 }),
+      ], { background: navy, padding: 30, radius: 14 }),
     ],
   },
   email: {

@@ -2716,14 +2716,18 @@ test("widget appearance normalizes invalid colours/lengths and rejects CSS injec
   assert.equal(form.buttonColor, "#123456");
 });
 
-const websiteCatalog = ["aera", "cloudline", "forma", "logoipsum"].map((key) =>
+const websiteCatalog = ["aera", "avenue", "cloudline", "daily-edit", "forma", "journia", "logoipsum", "noma", "veeera"].map((key) =>
   JSON.parse(readFileSync(new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url), "utf8")));
 const catalogBlocks = (value) => value && typeof value === "object"
   ? [...(value.props?.style ? [value] : []), ...Object.values(value).flatMap(catalogBlocks)] : [];
 
 test("no website text is under 12px, or 11px for short capital labels", () => {
-  for (const file of ["website-blocks", "team-carousel"]) {
-    postcss.parse(readFileSync(new URL(`./${file}.module.css`, import.meta.url), "utf8")).walkDecls("font-size", ({ value, parent }) => {
+  const sheets = ["website-blocks", "team-carousel"].map((file) =>
+    [file, readFileSync(new URL(`./${file}.module.css`, import.meta.url), "utf8")]);
+  for (const { key, website } of websiteCatalog)
+    for (const css of new Set(website.pages.map(({ data }) => data.root.props.customCss ?? ""))) sheets.push([key, css]);
+  for (const [file, css] of sheets) {
+    postcss.parse(css).walkDecls("font-size", ({ value, parent }) => {
       // The editor's own controls are not part of a website.
       if (/\.(editPart|queryFields)\b/.test(parent.selector)) return;
       const smallest = Number(value.match(/^(?:clamp\(|var\([^,]+, )?([\d.]+)px/)?.[1] ?? 12);

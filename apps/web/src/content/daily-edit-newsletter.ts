@@ -13,10 +13,10 @@ const text = (id: string, name: string, html: string): Block => ({
 });
 const title = (id: string, label: string): Block => ({
   type: "BodyHeading", props: { id: `daily-email-${id}`, name: label, html: label, level: "h2",
-    style: { ...bodyStyle, fontSize: 22, fontWeight: 700 } },
+    style: { ...bodyStyle, fontSize: 22, fontWeight: 700, paddingBottom: 12 } },
 });
 const image = (id: string, src: string, alt: string): Block => ({
-  type: "BodyImage", props: { id: `daily-email-${id}`, name: alt, src, alt, style: { ...bodyStyle, radius: 10 } },
+  type: "BodyImage", props: { id: `daily-email-${id}`, name: alt, src, alt, style: { ...bodyStyle, radius: 10, paddingBottom: 14 } },
 });
 const stories = [
   ["Work", "Your first story headline", "Introduce the first story with one short paragraph. Say what changed and why it matters.", "email-work.jpg", "A person reading on a phone"],
@@ -28,7 +28,7 @@ const stories = [
 
 const panel = (id: string, name: string, content: Block[]): Block => ({
   type: "BodyContainer", props: { id: `daily-email-${id}`, name, content,
-    style: { ...bodyStyle, background: "#FFFFFF", borderColor: "#D5DCDD", borderWidth: 1, radius: 12, padding: 22, gap: 18 } },
+    style: { ...bodyStyle, background: "#FFFFFF", borderColor: "#D5DCDD", borderWidth: 1, radius: 12, padding: 22 } },
 });
 
 export const dailyEditNewsletterTemplate: NewsletterDesign & { id: string; description: string } = {

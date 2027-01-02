@@ -14,6 +14,9 @@ for (const [path] of previewRoutes) {
   const html = readFileSync(join(build, "server/app", path + ".html"), "utf8");
   const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
   assert.match(markup, /<main\b[\s\S]*<h[12]\b/i, `${path} should prerender its content`);
+  // Article cards load their pictures as readers reach them. Only Avenue's large first card loads with the page.
+  const atOnce = (markup.match(/<img\b[^>]*postImage[^>]*>/g) ?? []).filter((image) => !image.includes('loading="lazy"'));
+  assert.equal(atOnce.length, path === "/templates/avenue" ? 1 : 0, `${path}: article pictures that load at once`);
   if (path === "/templates/avenue") {
     assert.match(markup, /Beyond<\/em> the<br\s*\/?\s*>ordinary\./);
     assert.match(markup, /data-carousel-layout="arc"/);
